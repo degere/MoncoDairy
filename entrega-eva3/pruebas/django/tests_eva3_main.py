@@ -75,7 +75,7 @@ class Base(TestCase):
         c.credentials(HTTP_AUTHORIZATION='Bearer ' + r.json()['tokens']['access'])
         return c
 
-    def ingesta(self, sensor, valor, unidad, rol='TERNERERO', **extra):
+    def ingesta(self, sensor, valor, unidad, rol='ADMINISTRADOR', **extra):
         datos = {'sensor_id': sensor.id, 'valor': valor, 'unidad': unidad, **extra}
         return self.cliente(rol).post(URL_INGESTA, datos, format='json')
 
@@ -104,14 +104,14 @@ class AlertasIngestaTests(Base):
         self.assertEqual(self.ingesta(self.sensor_h, -0.1, '%').status_code, 400)
 
     def test_M005_parametros_faltantes_o_no_numericos(self):
-        c = self.cliente()
+        c = self.cliente('ADMINISTRADOR')
         self.assertEqual(c.post(URL_INGESTA, {'sensor_id': self.sensor_t.id}, format='json').status_code, 400)
         for malo in ('abc', 'NaN'):
             self.assertEqual(self.ingesta(self.sensor_t, malo, '°C').status_code, 400, malo)
         self.assertEqual(self.ingesta(self.sensor_h, 'Infinity', '%').status_code, 400)
 
     def test_M006_sensor_inexistente_e_inyeccion_sql(self):
-        c = self.cliente()
+        c = self.cliente('ADMINISTRADOR')
         for sid in (99999, SQLI):
             r = c.post(URL_INGESTA, {'sensor_id': sid, 'valor': 18, 'unidad': '°C'}, format='json')
             self.assertEqual(r.status_code, 404, sid)
@@ -162,8 +162,8 @@ class AlertasIngestaTests(Base):
 
     def test_M015_una_magnitud_no_inventa_la_otra_en_telemetria(self):
         self.ingesta(self.sensor_t, 18, '°C')
-        kwargs = self.fb.publicar_telemetria.call_args.kwargs
-        self.assertNotEqual(kwargs.get('humedad_ambiente_pct'), 60.0, 'se publico una humedad inventada (60 %)')
+        for llamada in self.fb.publicar_telemetria.call_args_list:
+            self.assertNotEqual(llamada.kwargs.get('humedad_ambiente_pct'), 60.0, 'se publico una humedad inventada (60 %)')
 
     def test_M016_ingesta_exige_sesion(self):
         r = APIClient().post(URL_INGESTA, {'sensor_id': self.sensor_t.id, 'valor': 18, 'unidad': '°C'}, format='json')

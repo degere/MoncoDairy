@@ -218,6 +218,8 @@ FIREBASE_CREDENTIALS = env(
     'FIREBASE_CREDENTIALS_PATH',
     default=str(BASE_DIR / 'serviceAccountKey.json')
 )
+# Clave del dispositivo IoT (cabecera X-API-Key en /api/iot/ingesta/). Vacia = solo usuarios autorizados.
+IOT_API_KEY = env('IOT_API_KEY', default='')
 FIREBASE_CREDENTIALS_JSON = env('FIREBASE_CREDENTIALS_JSON', default='')
 
 FIREBASE_OPTIONS = {

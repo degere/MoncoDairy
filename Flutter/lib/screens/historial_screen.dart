@@ -3,6 +3,7 @@ import '../core/theme.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
 import '../widgets/aviso_tile.dart';
+import '../widgets/common.dart';
 
 class HistorialScreen extends StatefulWidget {
   const HistorialScreen({super.key});
@@ -18,13 +19,9 @@ class _HistorialScreenState extends State<HistorialScreen> {
   @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
-        child: Text('Historial de Avisos',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.green)),
-      ),
+      const TituloPantalla('Historial de avisos'),
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
         child: Wrap(
           spacing: 8,
           children: List.generate(_filtros.length, (i) {
@@ -32,7 +29,8 @@ class _HistorialScreenState extends State<HistorialScreen> {
               label: Text(_filtros[i]),
               selected: _filtro == i,
               selectedColor: AppColors.green,
-              labelStyle: TextStyle(color: _filtro == i ? Colors.white : Colors.black87),
+              labelStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _filtro == i ? Colors.white : AppColors.text),
+              avatar: _filtro == i ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
               showCheckmark: false,
               onSelected: (_) => setState(() => _filtro = i),
             );
@@ -50,7 +48,7 @@ class _HistorialScreenState extends State<HistorialScreen> {
               return true;
             }).toList();
             return ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               itemCount: lista.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
               itemBuilder: (_, i) => AvisoTile(aviso: lista[i]),

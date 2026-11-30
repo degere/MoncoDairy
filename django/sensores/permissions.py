@@ -2,7 +2,32 @@
 Permisos basados en roles (RBAC) para los endpoints de MoncoDairy.
 """
 
+import hmac
+
+from django.conf import settings
 from rest_framework import permissions
+
+
+class EsDispositivoIoTAutorizado(permissions.BasePermission):
+    """
+    Ingesta IoT: acepta (a) un dispositivo con la cabecera `X-API-Key` igual a
+    `IOT_API_KEY` (comparacion en tiempo constante) o (b) un usuario autenticado
+    con rol ADMINISTRADOR o VETERINARIO. Cualquier otro rol (p. ej. TERNERERO)
+    queda rechazado.
+    """
+    message = "Dispositivo o usuario no autorizado para enviar lecturas."
+
+    def has_permission(self, request, view):
+        clave = getattr(settings, 'IOT_API_KEY', '') or ''
+        enviada = request.META.get('HTTP_X_API_KEY', '')
+        if clave and enviada and hmac.compare_digest(enviada.encode(), clave.encode()):
+            return True
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if getattr(user, 'is_superuser', False):
+            return True
+        return getattr(user, 'rol_nombre', '').upper() in ('ADMINISTRADOR', 'VETERINARIO')
 
 
 class EsAdministradorOVeterinario(permissions.BasePermission):

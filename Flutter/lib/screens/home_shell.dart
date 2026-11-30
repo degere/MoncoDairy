@@ -33,32 +33,53 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     return Scaffold(
-      body: SafeArea(child: IndexedStack(index: _index, children: pages)),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: AppColors.border))),
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-        child: SafeArea(
-          top: false,
+      body: IndexedStack(index: _index, children: pages),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [BoxShadow(color: AppColors.green.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 6))],
+          ),
           child: Row(
             children: List.generate(_tabs.length, (i) {
               final sel = i == _index;
               return Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _index = i),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: sel ? AppColors.green : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
+                child: Semantics(
+                  button: true,
+                  selected: sel,
+                  label: _tabs[i].$2,
+                  child: ExcludeSemantics(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => setState(() => _index = i),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        constraints: const BoxConstraints(minHeight: 60),
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        decoration: BoxDecoration(
+                          gradient: sel ? kDegradadoMarca : null,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+                          Icon(_tabs[i].$1, color: sel ? Colors.white : AppColors.textMuted, size: 26),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(_tabs[i].$2,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                                  color: sel ? Colors.white : AppColors.textMuted,
+                                )),
+                          ),
+                        ]),
+                      ),
                     ),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(_tabs[i].$1, color: sel ? Colors.white : AppColors.textMuted, size: 22),
-                      const SizedBox(height: 2),
-                      Text(_tabs[i].$2,
-                          style: TextStyle(fontSize: 11, color: sel ? Colors.white : AppColors.textMuted)),
-                    ]),
                   ),
                 ),
               );

@@ -61,3 +61,18 @@ Permite el puerto 8000 en el Firewall de Windows para que el celular llegue al P
 - `lib/models`  → Corral (mediciones genéricas), Sensor, Aviso
 - `lib/screens` → Login, Corrales, Detalle corral/sensor, Avisos, Sensores, Historial
 - `lib/widgets` → componentes reutilizables (panel de índices, banners)
+
+## 6. Versión de producción (release)
+```bash
+flutter build apk --release --dart-define=API_BASE_URL=https://<dominio-del-servidor>
+```
+- **Solo HTTPS:** el tráfico HTTP sin cifrar se permite únicamente en compilaciones de depuración
+  (`android/app/src/debug/AndroidManifest.xml`), para la demo con Django en el PC.
+- **Firma:** la release se firma con la llave de publicación `android/moncodairy-upload.jks`, cuyas
+  contraseñas están en `android/key.properties`. Ninguno de los dos se sube al repositorio.
+  **Respáldalos en un lugar seguro:** sin esa llave no se pueden publicar actualizaciones de la app.
+  Sus huellas SHA-1 y SHA-256 ya están registradas en Firebase. En un PC sin esos archivos, la release
+  se firma con la llave de depuración.
+- **Corrales simulados:** en release se muestran solo los corrales con nodos reales.
+  Para una demo en release: `--dart-define=MOSTRAR_SIMULADOS=true`.
+- `google-services.json` no se versiona: descárgalo de la consola de Firebase (proyecto `moncopulli-bef38`).

@@ -27,6 +27,8 @@ class ApiClient {
       _enviar('POST', ruta, cuerpo);
   Future<dynamic> patch(String ruta, Map<String, dynamic> cuerpo) =>
       _enviar('PATCH', ruta, cuerpo);
+  Future<dynamic> put(String ruta, Map<String, dynamic> cuerpo) =>
+      _enviar('PUT', ruta, cuerpo);
 
   Future<dynamic> _enviar(String metodo, String ruta,
       [Map<String, dynamic>? cuerpo]) async {

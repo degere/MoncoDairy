@@ -25,6 +25,8 @@ const variablesSensor = <String, VariableSensor>{
   'nh3_ppm': VariableSensor('nh3_ppm', 'Amoníaco (NH3)', 'ppm'),
   'co2_ppm': VariableSensor('co2_ppm', 'Dióxido de carbono (CO2)', 'ppm'),
   'viento_ms': VariableSensor('viento_ms', 'Velocidad del aire', 'm/s'),
+  'humedad_cama_pct': VariableSensor('humedad_cama_pct', 'Humedad de la cama (paja)', '%'),
+  'temperatura_cama_c': VariableSensor('temperatura_cama_c', 'Temperatura de la cama', '°C'),
 };
 
 enum NivelIndice { optimo, atencion, riesgo, peligro }
@@ -342,6 +344,23 @@ ResultadoIndice _iluminacion(Map<String, double> m, int edad, int? hora) {
   );
 }
 
+/// HU-002 camas calientes: humedad medida en la paja (no la del aire).
+ResultadoIndice _estadoCama(Map<String, double> m, int edad, int? hora) {
+  final v = m['humedad_cama_pct']!;
+  final (nivel, msg, rec) = v >= 75
+      ? (NivelIndice.riesgo, 'Cama mojada: favorece diarreas, neumonías y pérdida de calor del ternero.',
+          'Recambio de paja ahora.')
+      : v > 60
+          ? (NivelIndice.atencion, 'Cama húmeda: sobre el límite seguro del 60 %.',
+              'Agregar paja seca y revisar drenaje y bebederos.')
+          : (NivelIndice.optimo, 'Cama seca.', '');
+  return ResultadoIndice(
+    id: 'estado_cama', nombre: 'Estado de la cama (camas calientes)', valor: v, unidad: '%',
+    nivel: nivel, mensaje: msg, recomendacion: rec,
+    fuente: 'Umbrales del diseño del proyecto (HU-002): seguro ≤ 60 %, crítico ≥ 75 %',
+  );
+}
+
 typedef _FnIndice = ResultadoIndice Function(
     Map<String, double>, int edadDias, int? horaLocal);
 
@@ -363,6 +382,7 @@ const _indices = <_DefIndice>[
   _DefIndice('co2', 'Calidad del aire: CO2 (ventilación)', ['co2_ppm'], _co2),
   _DefIndice('confort_acustico', 'Confort acústico', ['ruido_db'], _acustico),
   _DefIndice('iluminacion', 'Iluminación', ['luz_pct'], _iluminacion),
+  _DefIndice('estado_cama', 'Estado de la cama (camas calientes)', ['humedad_cama_pct'], _estadoCama),
 ];
 
 /// Solo los índices cuyos sensores están presentes.

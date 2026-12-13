@@ -41,6 +41,6 @@
 // necesita un multiplexor o un ADC externo (ej. ADS1115).
 #define USAR_ANALOGICO_EXTRA 0
 #define ANALOGICO_PIN            A0
-#define ANALOGICO_VARIABLE       VAR_RUIDO   // VAR_RUIDO, VAR_NH3, VAR_CO2 o VAR_VIENTO
+#define ANALOGICO_VARIABLE       VAR_RUIDO   // VAR_RUIDO, VAR_NH3, VAR_CO2, VAR_VIENTO, VAR_HUMEDAD_CAMA o VAR_TEMP_CAMA
 #define ANALOGICO_ESCALA         0.1f        // calibrar con un instrumento de referencia
 #define ANALOGICO_DESPLAZAMIENTO 30.0f

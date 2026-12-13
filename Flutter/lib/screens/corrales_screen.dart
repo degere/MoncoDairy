@@ -60,6 +60,18 @@ class CorralesScreen extends StatelessWidget {
                   for (final c in snap.data!)
                     if (!c.esMaternidad || auth.puede('ver_maternidad')) c,
                 ];
+                if (corrales.isEmpty) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Todavía no hay corrales con sensores reportando.\n'
+                        'Cuando un nodo envíe su primera lectura, el corral aparecerá aquí.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
                 final atencion = corrales
                     .where((c) => _estadoCorral(c) != NivelIndice.optimo)
                     .length;

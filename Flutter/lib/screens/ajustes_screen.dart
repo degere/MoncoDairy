@@ -8,6 +8,7 @@ import '../data/sync_service.dart';
 import '../widgets/common.dart';
 import '../widgets/salud_widgets.dart';
 import 'login_screen.dart';
+import 'corrales_config_screen.dart';
 import 'usuarios_screen.dart';
 
 /// Ajustes. Cada sección aparece solo si el rol tiene el permiso correspondiente
@@ -63,6 +64,24 @@ class AjustesScreen extends StatelessWidget {
               const SizedBox(height: 16),
               _seccion('Servidor'),
               const _TarjetaServidor(),
+            ],
+            if (sesion.puede('editar_umbrales')) ...[
+              const SizedBox(height: 16),
+              _seccion('Índices de salud'),
+              AppCard(
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CorralesConfigScreen())),
+                child: const Row(children: [
+                  Icon(Icons.tune, color: AppColors.green),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                        'Edad de los terneros por corral\nAjusta la zona de confort térmico de cada corral',
+                        style: TextStyle(fontSize: 13)),
+                  ),
+                  Icon(Icons.chevron_right),
+                ]),
+              ),
             ],
             if (sesion.puede('gestionar_usuarios')) ...[
               const SizedBox(height: 16),

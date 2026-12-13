@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 /// Configuración que cambia entre emulador, celular real y servidor.
 ///
 /// Se puede sobrescribir al compilar, sin tocar el código:
@@ -16,6 +18,10 @@ class AppConfig {
   /// el "default_web_client_id" que Firebase genera. Úsalo solo si el ingreso falla por client ID.
   static const googleServerClientId =
       String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
+
+  /// Corrales simulados (sin sensor) para la demostración. En la versión release se ocultan:
+  /// solo se muestran corrales con nodos reales. Se puede forzar con --dart-define=MOSTRAR_SIMULADOS=true.
+  static const mostrarSimulados = bool.fromEnvironment('MOSTRAR_SIMULADOS', defaultValue: !kReleaseMode);
 
   /// Corrales de maternidad (galpón de partos): solo visibles con el permiso ver_maternidad.
   /// Debe coincidir con CORRALES_MATERNIDAD de Django, que filtra los datos en el servidor.

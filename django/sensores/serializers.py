@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.hashers import make_password
-from .models import Alerta, LecturaSensor, Rol, Sensor, Usuario
+from .models import Alerta, ConfiguracionCorral, LecturaSensor, Rol, Sensor, Usuario
 
 
 class RolSerializer(serializers.ModelSerializer):
@@ -136,3 +136,19 @@ class UsuarioAutorizadoInputSerializer(serializers.Serializer):
         if rol not in ROLES_VALIDOS:
             raise serializers.ValidationError(f"Rol no válido. Usa uno de: {', '.join(sorted(ROLES_VALIDOS))}.")
         return rol
+
+
+class ConfiguracionCorralSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConfiguracionCorral
+        fields = ['corral_id', 'nombre', 'edad_dias', 'actualizado_en', 'actualizado_por']
+        read_only_fields = ['corral_id', 'actualizado_en', 'actualizado_por']
+
+    def validate_edad_dias(self, value):
+        if not 0 <= value <= 365:
+            raise serializers.ValidationError("La edad debe estar entre 0 y 365 días.")
+        return value
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField(required=True, write_only=True)

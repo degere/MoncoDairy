@@ -2,6 +2,9 @@ from django.urls import path
 from .views import (
     AlertaDetailAPIView,
     AlertasAPIView,
+    ConfiguracionCorralDetalleAPIView,
+    ConfiguracionCorralesAPIView,
+    LogoutAPIView,
     CatalogoIndicesAPIView,
     CorralesEstadoAPIView,
     FirebaseLoginAPIView,
@@ -33,6 +36,8 @@ urlpatterns = [
 
     # Endpoints de Corrales, Sensores y Alertas Sanitarias
     path('api/corrales/', CorralesEstadoAPIView.as_view(), name='corrales-estado'),
+    path('api/corrales/configuracion/', ConfiguracionCorralesAPIView.as_view(), name='corrales-configuracion'),
+    path('api/corrales/<int:corral_id>/configuracion/', ConfiguracionCorralDetalleAPIView.as_view(), name='corral-configuracion'),
     path('api/corrales/<int:corral_id>/historial/', CorralHistorialAPIView.as_view(), name='corral-historial'),
     path('api/sensores/', SensoresListCreateAPIView.as_view(), name='sensores-list-create'),
     path('api/alertas/', AlertasAPIView.as_view(), name='alertas-list'),
@@ -47,6 +52,7 @@ urlpatterns = [
     path('api/auth/login-pin/', LoginPINAPIView.as_view(), name='login-pin'),
     path('api/auth/firebase/', FirebaseLoginAPIView.as_view(), name='login-firebase'),
     path('api/auth/registro-pin/', RegistroUsuarioPINAPIView.as_view(), name='registro-pin'),
+    path('api/auth/logout/', LogoutAPIView.as_view(), name='logout'),
     path('api/auth/token/refresh/', RefreshTokenPINAPIView.as_view(), name='token-refresh'),
     path('api/usuarios/', UsuariosAutorizadosAPIView.as_view(), name='usuarios-autorizados'),
     path('api/usuarios/<int:usuario_id>/', UsuarioAutorizadoDetalleAPIView.as_view(), name='usuario-autorizado'),

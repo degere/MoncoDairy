@@ -9,6 +9,7 @@ import '../core/auth_service.dart';
 import '../core/config.dart';
 import 'alert_service.dart';
 import 'local_db.dart';
+import 'repository.dart';
 
 enum Conexion { desconocida, enLinea, sinConexion }
 
@@ -109,6 +110,7 @@ class SyncService {
         await LocalDb.instance.purgarAntiguas();
         if (lecturas.isNotEmpty) datosVersion.value++;
         servidorAlcanzable = true;
+        await _sincronizarConfiguracionCorrales();
         estado.value = estado.value.copiar(
             conexion: Conexion.enLinea, ultimaSync: ahora, limpiarError: true);
       } else if (resp.statusCode == 403) {
@@ -148,6 +150,21 @@ class SyncService {
       }
       _ocupado = false;
       estado.value = estado.value.copiar(sincronizando: false);
+    }
+  }
+
+  /// Edad de los terneros por corral (la edita el administrador o el veterinario en Ajustes).
+  Future<void> _sincronizarConfiguracionCorrales() async {
+    try {
+      final resp = await _get('/api/corrales/configuracion/');
+      if (resp.statusCode != 200) return;
+      final nueva = utf8.decode(resp.bodyBytes);
+      if (nueva != await LocalDb.instance.leerMeta('config_corrales')) {
+        await LocalRepository.guardarConfiguracion(nueva);
+        datosVersion.value++;
+      }
+    } catch (_) {
+      // sin cambios: se usa la configuración guardada
     }
   }
 

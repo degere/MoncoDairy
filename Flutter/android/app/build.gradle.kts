@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     kotlin("android")
@@ -9,6 +11,14 @@ plugins {
 // así el proyecto compila aunque todavía no se haya descargado desde la consola.
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
+}
+
+// Llave de publicación: android/key.properties + android/moncodairy-upload.jks (fuera de git).
+// Sin esos archivos (otro PC del equipo) la versión release se firma con la llave de depuración.
+val propiedadesLlave = Properties()
+val archivoLlave: File = rootProject.file("key.properties")
+if (archivoLlave.exists()) {
+    archivoLlave.inputStream().use { propiedadesLlave.load(it) }
 }
 
 android {
@@ -38,11 +48,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (archivoLlave.exists()) {
+            create("release") {
+                keyAlias = propiedadesLlave.getProperty("keyAlias")
+                keyPassword = propiedadesLlave.getProperty("keyPassword")
+                storeFile = file(propiedadesLlave.getProperty("storeFile"))
+                storePassword = propiedadesLlave.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (archivoLlave.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

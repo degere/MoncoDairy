@@ -720,3 +720,61 @@ class TelemetriaSyncTests(TestCase):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertIn("nh3_ppm", resp.data["variables"])
         self.assertIn("ith", [i["id"] for i in resp.data["indices"]])
+
+
+class SesionesYConfiguracionTests(TestCase):
+    """Rotación de tokens con lista negra, cierre de sesión y configuración de corrales por rol."""
+
+    def setUp(self):
+        cache.clear()
+        self.vet = Usuario.objects.create(rol=Rol.objects.create(nombre="VETERINARIO"), nombre="Vera",
+                                          email="vera@example.com", password_hash="x")
+        self.ternerero = Usuario.objects.create(rol=Rol.objects.create(nombre="TERNERERO"), nombre="Tere",
+                                                email="tere@example.com", password_hash="x")
+
+    def _cliente(self, usuario):
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + generar_tokens_para_usuario(usuario)["access"])
+        return c
+
+    def test_refresh_usado_no_sirve_dos_veces(self):
+        refresh = generar_tokens_para_usuario(self.vet)["refresh"]
+        primero = APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(primero.status_code, status.HTTP_200_OK)
+        segundo = APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(segundo.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_logout_invalida_el_refresh(self):
+        refresh = generar_tokens_para_usuario(self.vet)["refresh"]
+        self.assertEqual(APIClient().post("/api/auth/logout/", {"refresh": refresh}, format="json").status_code,
+                         status.HTTP_200_OK)
+        self.assertEqual(APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json").status_code,
+                         status.HTTP_401_UNAUTHORIZED)
+
+    def test_configuracion_de_corrales_por_rol(self):
+        url = "/api/corrales/2/configuracion/"
+        self.assertEqual(self._cliente(self.ternerero).put(url, {"edad_dias": 40}, format="json").status_code,
+                         status.HTTP_403_FORBIDDEN)
+        resp = self._cliente(self.vet).put(url, {"edad_dias": 40}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["actualizado_por"], "vera@example.com")
+        self.assertEqual(self._cliente(self.vet).put(url, {"edad_dias": 999}, format="json").status_code,
+                         status.HTTP_400_BAD_REQUEST)
+        lista = self._cliente(self.ternerero).get("/api/corrales/configuracion/")
+        self.assertEqual(lista.status_code, status.HTTP_200_OK)
+        self.assertEqual(lista.data[0]["edad_dias"], 40)
+
+    def test_documentacion_api_solo_administradores(self):
+        self.assertEqual(self._cliente(self.ternerero).get("/api/schema/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self._cliente(self.vet).get("/api/schema/").status_code, status.HTTP_200_OK)
+
+
+class EstadoCamaTests(TestCase):
+    """HU-002 camas calientes: índice de la cama solo con sensor en la paja."""
+
+    def test_estado_cama_niveles_y_activacion(self):
+        ids = {i["id"] for i in calcular_indices({"temperatura_c": 15, "humedad_pct": 70})}
+        self.assertNotIn("estado_cama", ids)
+        niveles = {v: {i["id"]: i["nivel"] for i in calcular_indices({"humedad_cama_pct": v})}["estado_cama"]
+                   for v in (50, 65, 80)}
+        self.assertEqual(niveles, {50: "OPTIMO", 65: "ATENCION", 80: "RIESGO"})

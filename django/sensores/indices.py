@@ -57,6 +57,8 @@ VARIABLES: dict[str, dict[str, Any]] = {
     "nh3_ppm": {"nombre": "Amoníaco (NH3)", "unidad": "ppm", "min": 0.0, "max": 500.0},
     "co2_ppm": {"nombre": "Dióxido de carbono (CO2)", "unidad": "ppm", "min": 0.0, "max": 20000.0},
     "viento_ms": {"nombre": "Velocidad del aire", "unidad": "m/s", "min": 0.0, "max": 40.0},
+    "humedad_cama_pct": {"nombre": "Humedad de la cama (paja)", "unidad": "%", "min": 0.0, "max": 100.0},
+    "temperatura_cama_c": {"nombre": "Temperatura de la cama", "unidad": "°C", "min": -20.0, "max": 80.0},
 }
 
 # Claves antiguas que todavía envían algunos nodos o el endpoint de ingesta.
@@ -314,6 +316,23 @@ def indice_iluminacion(m: dict[str, float], hora_local: Optional[int] = None, **
     )
 
 
+def indice_estado_cama(m: dict[str, float], **_ctx) -> dict[str, Any]:
+    """HU-002 camas calientes: humedad medida en la paja (no la del aire)."""
+    v = m["humedad_cama_pct"]
+    if v >= 75:
+        nivel, msg = RIESGO, "Cama mojada: favorece diarreas, neumonías y pérdida de calor del ternero."
+        rec = "Recambio de paja ahora."
+    elif v > 60:
+        nivel, msg = ATENCION, "Cama húmeda: sobre el límite seguro del 60 %."
+        rec = "Agregar paja seca y revisar drenaje y bebederos."
+    else:
+        nivel, msg, rec = OPTIMO, "Cama seca.", ""
+    return _resultado(
+        "estado_cama", "Estado de la cama (camas calientes)", v, "%", nivel, msg, rec,
+        ["humedad_cama_pct"], "Umbrales del diseño del proyecto (HU-002): seguro ≤ 60 %, crítico ≥ 75 %",
+    )
+
+
 IndiceFn = Callable[..., dict[str, Any]]
 
 # (id, nombre, variables requeridas, función)
@@ -325,6 +344,7 @@ INDICES: list[tuple[str, str, tuple[str, ...], IndiceFn]] = [
     ("co2", "Calidad del aire: CO2 (ventilación)", ("co2_ppm",), indice_co2),
     ("confort_acustico", "Confort acústico", ("ruido_db",), indice_confort_acustico),
     ("iluminacion", "Iluminación", ("luz_pct",), indice_iluminacion),
+    ("estado_cama", "Estado de la cama (camas calientes)", ("humedad_cama_pct",), indice_estado_cama),
 ]
 
 

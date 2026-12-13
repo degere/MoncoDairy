@@ -5,3 +5,4 @@ __pycache__/
 serviceAccountKey.json
 *.sqlite3
 staticfiles/
+logs/

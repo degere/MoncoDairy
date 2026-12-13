@@ -61,4 +61,11 @@ void main() {
     expect(l.retrasado, isTrue);
     expect(LecturaLocal.desdeApi({'id': 'x', 'mediciones': {}}), isNull);
   });
+
+  test('estado de la cama solo con sensor en la paja (HU-002)', () {
+    expect(niveles({'temperatura_c': 15, 'humedad_pct': 70}).containsKey('estado_cama'), isFalse);
+    expect(niveles({'humedad_cama_pct': 50})['estado_cama'], NivelIndice.optimo);
+    expect(niveles({'humedad_cama_pct': 65})['estado_cama'], NivelIndice.atencion);
+    expect(niveles({'humedad_cama_pct': 80})['estado_cama'], NivelIndice.riesgo);
+  });
 }

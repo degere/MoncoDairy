@@ -98,12 +98,12 @@ class SensorDetailScreen extends StatelessWidget {
             child: Column(children: [
               Row(children: [
                 Expanded(child: _dato('ID del sensor', codigo)),
-                Expanded(child: _dato('Batería', '87%')),
+                Expanded(child: _dato('Origen', corral.enVivo ? 'Nodo en vivo' : 'Simulado')),
               ]),
               const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: _dato('Señal de enlace', 'Fuerte')),
-                Expanded(child: _dato('Última conexión', '14:32')),
+                Expanded(child: _dato('Variables medidas', '${corral.mediciones.length}')),
+                Expanded(child: _dato('Última lectura', corral.actualizado == null ? '—' : TimeOfDay.fromDateTime(corral.actualizado!.toLocal()).format(context))),
               ]),
             ]),
           ),

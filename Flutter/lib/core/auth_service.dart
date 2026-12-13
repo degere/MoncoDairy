@@ -359,6 +359,19 @@ class AuthService {
 
   /// "Olvidé mi PIN" / "Usar otra cuenta": borra todo lo guardado en este teléfono.
   Future<void> cerrarCuenta() async {
+    // Invalida en el servidor el token de renovación (si hay red); si no, vence solo en 7 días.
+    final anterior = await sesionGuardada();
+    if (anterior != null && anterior.refreshToken.isNotEmpty) {
+      try {
+        await http
+            .post(
+              Uri.parse('${AppConfig.apiBaseUrl}/api/auth/logout/'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({'refresh': anterior.refreshToken}),
+            )
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
     await _borrarTodo();
     sesion.value = null;
     SyncService.instance.detener();

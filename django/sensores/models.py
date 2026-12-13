@@ -114,3 +114,23 @@ class Tratamiento(models.Model):
 
     class Meta:
         db_table = 'tratamiento'
+
+
+class ConfiguracionCorral(models.Model):
+    """
+    Datos de cada corral que cambian los índices de salud. Hoy: la edad típica de los terneros,
+    que define la zona termoneutral (los umbrales científicos son fijos y documentados).
+    Lo edita quien tiene el permiso `editar_umbrales` (administrador o veterinario).
+    """
+    corral_id = models.PositiveSmallIntegerField(unique=True)
+    nombre = models.CharField(max_length=100, blank=True, default='')
+    edad_dias = models.PositiveSmallIntegerField(default=14)
+    actualizado_en = models.DateTimeField(auto_now=True)
+    actualizado_por = models.CharField(max_length=150, blank=True, default='')
+
+    class Meta:
+        db_table = 'configuracion_corral'
+        ordering = ['corral_id']
+
+    def __str__(self):
+        return f"Corral {self.corral_id} ({self.edad_dias} días)"

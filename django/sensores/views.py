@@ -1,5 +1,8 @@
 import logging
 import time
+
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.utils import timezone
@@ -22,6 +25,7 @@ from .firebase_service import (
     evaluar_riesgos_sanitarios,
 )
 from .indices import INDICES, VARIABLES
+from .models import ConfiguracionCorral
 from .models import Alerta, Animal, CollarRfid, LecturaSensor, Rol, Sensor, Tratamiento, Usuario
 from .permissions import EsAdministradorOVeterinario, PermisoRegistroUsuario, TienePermiso
 from .serializers import (
@@ -35,6 +39,8 @@ from .serializers import (
     SensorSerializer,
     TelemetriaFirebaseInputSerializer,
     UsuarioAutorizadoInputSerializer,
+    ConfiguracionCorralSerializer,
+    LogoutSerializer,
     UsuarioSerializer,
     VerificacionRFIDInputSerializer,
 )
@@ -188,6 +194,7 @@ class SaludServidorAPIView(APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request, *args, **kwargs):
         return Response({"status": "ok", "servidor_ms": int(time.time() * 1000)}, status=status.HTTP_200_OK)
 
@@ -202,6 +209,7 @@ class TelemetriaSyncAPIView(APIView):
     """
     permission_classes = [TienePermiso('ver_indices')]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request, *args, **kwargs):
         try:
             desde_ms = max(0, int(request.query_params.get('desde_ms', '0')))
@@ -237,6 +245,7 @@ class TelemetriaSyncAPIView(APIView):
 class CatalogoIndicesAPIView(APIView):
     """Variables de sensores soportadas e índices que activa cada combinación."""
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request, *args, **kwargs):
         return Response(
             {
@@ -865,5 +874,51 @@ class RefreshTokenPINAPIView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        try:
+            refresh_token.blacklist()  # el token usado ya no sirve (rotación)
+        except Exception as exc:  # no bloquear el refresco por la lista negra
+            logger.warning("No se pudo invalidar el refresh usado: %s", exc)
         tokens = generar_tokens_para_usuario(usuario)
         return Response(tokens, status=status.HTTP_200_OK)
+
+
+class LogoutAPIView(APIView):
+    """Cierra la sesión del teléfono: el token de renovación queda invalidado (lista negra)."""
+    serializer_class = LogoutSerializer
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        serializer = LogoutSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            RefreshToken(serializer.validated_data['refresh']).blacklist()
+        except TokenError:
+            pass  # ya vencido o ya invalidado: el resultado es el mismo
+        return Response({"status": "success"}, status=status.HTTP_200_OK)
+
+
+class ConfiguracionCorralesAPIView(APIView):
+    """GET: configuración de los corrales (edad de los terneros). Requiere `ver_indices`."""
+    serializer_class = ConfiguracionCorralSerializer
+    permission_classes = [TienePermiso('ver_indices')]
+
+    def get(self, request, *args, **kwargs):
+        return Response(ConfiguracionCorralSerializer(ConfiguracionCorral.objects.all(), many=True).data)
+
+
+class ConfiguracionCorralDetalleAPIView(APIView):
+    """PUT {"edad_dias", "nombre"?}: requiere `editar_umbrales` (administrador o veterinario)."""
+    serializer_class = ConfiguracionCorralSerializer
+    permission_classes = [TienePermiso('editar_umbrales')]
+
+    def put(self, request, corral_id, *args, **kwargs):
+        if not 1 <= corral_id <= 100:
+            return Response({"error": "Corral fuera de rango (1-100)."}, status=status.HTTP_400_BAD_REQUEST)
+        config, _ = ConfiguracionCorral.objects.get_or_create(corral_id=corral_id)
+        serializer = ConfiguracionCorralSerializer(config, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer.save(actualizado_por=getattr(request.user, 'email', '') or str(request.user))
+        logger.info("Corral %s configurado por %s: %s", corral_id, request.user, serializer.data)
+        return Response(serializer.data, status=status.HTTP_200_OK)

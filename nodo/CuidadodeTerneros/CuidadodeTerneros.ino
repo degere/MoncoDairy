@@ -11,6 +11,10 @@
   #include <WiFi.h>
 #endif
 #include <Firebase_ESP_Client.h>
+#if defined(ESP8266)
+  #include <ESP8266mDNS.h>
+#endif
+#include <ArduinoOTA.h>
 #include <time.h>
 
 #include "config.h"
@@ -219,7 +223,11 @@ void setup() {
 
   config.api_key = API_KEY;
   config.database_url = DATABASE_URL;
-  config.signer.test_mode = true;  // como antes: sin login (reglas de Firebase sin cambios en esta entrega)
+  // Seguridad: el nodo inicia sesión con su propia cuenta de Firebase (secrets.h).
+  // Las reglas solo dejan escribir telemetría a nodos registrados en /nodos_autorizados
+  // (python manage.py configurar_firebase).
+  auth.user.email = NODE_EMAIL;
+  auth.user.password = NODE_PASSWORD;
   config.timeout.serverResponse = 8000;
   config.timeout.socketConnection = 8000;
 #if defined(ESP8266)
@@ -232,7 +240,23 @@ void setup() {
 
 unsigned long ultimaLectura = 0, ultimoReenvio = 0, ultimoReloj = 0;
 
+// Actualización remota del firmware por la red local (Arduino IDE -> Puerto de red).
+bool otaIniciado = false;
+void atenderOTA() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (!otaIniciado) {
+    ArduinoOTA.setHostname(NODE_ID);
+    ArduinoOTA.setPassword(OTA_PASSWORD);
+    ArduinoOTA.onStart([]() { buffer.vaciarLote(); });  // no perder lecturas en RAM
+    ArduinoOTA.begin();
+    otaIniciado = true;
+    Serial.println("[OTA] Listo para recibir firmware por la red");
+  }
+  ArduinoOTA.handle();
+}
+
 void loop() {
+  atenderOTA();
   unsigned long ahora = millis();
 
   if (ultimaLectura == 0 || ahora - ultimaLectura >= INTERVALO_LECTURA_MS) {

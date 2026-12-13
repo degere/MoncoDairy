@@ -57,6 +57,17 @@ class Corral {
   /// Índices que se activarían si se conecta el sensor que falta.
   List<IndicePendiente> get pendientes => indicesPendientes(mediciones);
 
+  /// Aplica la configuración del corral guardada en Django (edad de los terneros, nombre).
+  Corral conConfiguracion({int? edadDias, String? nombre}) => Corral(
+        id: id,
+        nombre: (nombre == null || nombre.isEmpty) ? this.nombre : nombre,
+        descripcion: descripcion,
+        mediciones: mediciones,
+        enVivo: enVivo,
+        actualizado: actualizado,
+        edadDias: edadDias ?? this.edadDias,
+      );
+
   Corral conMediciones(Map<String, double> nuevas, DateTime actualizado) =>
       Corral(
         id: id,

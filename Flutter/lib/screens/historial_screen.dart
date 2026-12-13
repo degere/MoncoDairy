@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
+import '../data/alert_service.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
 import '../widgets/aviso_tile.dart';
@@ -40,7 +41,11 @@ class _HistorialScreenState extends State<HistorialScreen> {
         ),
       ),
       Expanded(
-        child: FutureBuilder<List<Aviso>>(
+        // Se recarga cuando cambian las alertas activas (alertas reales guardadas en el teléfono).
+        child: ValueListenableBuilder<List<AlertaSalud>>(
+          valueListenable: AlertService.instance.activas,
+          builder: (_, activas, __) => FutureBuilder<List<Aviso>>(
+          key: ValueKey(Object.hashAll(activas.map((a) => a.id))),
           future: Repository.instance.getAvisos(),
           builder: (_, snap) {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
@@ -56,6 +61,7 @@ class _HistorialScreenState extends State<HistorialScreen> {
               itemBuilder: (_, i) => AvisoTile(aviso: lista[i]),
             );
           },
+        ),
         ),
       ),
     ]);

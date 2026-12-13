@@ -22,6 +22,8 @@ enum Variable : uint8_t {
   VAR_NH3         = 5,  // nh3_ppm
   VAR_CO2         = 6,  // co2_ppm
   VAR_VIENTO      = 7,  // viento_ms
+  VAR_HUMEDAD_CAMA = 8, // humedad_cama_pct (sensor capacitivo enterrado en la paja)
+  VAR_TEMP_CAMA    = 9, // temperatura_cama_c
 };
 
 inline const char *claveVariable(uint8_t v) {
@@ -33,6 +35,8 @@ inline const char *claveVariable(uint8_t v) {
     case VAR_NH3:         return "nh3_ppm";
     case VAR_CO2:         return "co2_ppm";
     case VAR_VIENTO:      return "viento_ms";
+    case VAR_HUMEDAD_CAMA: return "humedad_cama_pct";
+    case VAR_TEMP_CAMA:    return "temperatura_cama_c";
     default:              return nullptr;
   }
 }

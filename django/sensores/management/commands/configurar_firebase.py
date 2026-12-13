@@ -39,6 +39,13 @@ class Command(BaseCommand):
         parser.add_argument("--node-id", default="WEMOS-D1-01")
         parser.add_argument("--rotar-clave", action="store_true")
         parser.add_argument("--solo-reglas", action="store_true")
+        parser.add_argument("--corral", type=int, default=None,
+                            help="Corral que simula el nodo (solo con --guardar-en).")
+        parser.add_argument("--perfil", default="completo",
+                            help="Sensores del nodo simulado: completo o arduino (solo con --guardar-en).")
+        parser.add_argument("--guardar-en", default=None,
+                            help="Guarda las credenciales del nodo en este JSON (simulador) en vez de mostrarlas. "
+                                 "Siempre genera una contraseña nueva.")
         parser.add_argument("--reglas", default=str(Path(settings.BASE_DIR).parent / "database.rules.json"))
 
     def handle(self, *args, **opts):
@@ -51,7 +58,12 @@ class Command(BaseCommand):
 
         if not opts["solo_reglas"]:
             self._habilitar_correo(sesion, proyecto)
-            self._configurar_nodo(opts["node_id"], opts["rotar_clave"])
+            if opts["guardar_en"]:
+                # El simulador necesita la contraseña: se rota siempre y se escribe en el archivo.
+                email, clave = self._configurar_nodo(opts["node_id"], True, mostrar=False)
+                self._guardar_credenciales(Path(opts["guardar_en"]), opts, email, clave)
+            else:
+                self._configurar_nodo(opts["node_id"], opts["rotar_clave"])
         self._desplegar_reglas(sesion, Path(opts["reglas"]))
 
     def _habilitar_correo(self, sesion, proyecto):
@@ -62,7 +74,25 @@ class Command(BaseCommand):
             raise CommandError(f"No se pudo habilitar correo/contraseña ({resp.status_code}): {resp.text[:300]}")
         self.stdout.write(self.style.SUCCESS("Firebase Auth: acceso con correo y contraseña habilitado."))
 
-    def _configurar_nodo(self, node_id, rotar):
+    def _guardar_credenciales(self, ruta, opts, email, clave):
+        datos = {}
+        if ruta.exists():
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+        datos["database_url"] = settings.FIREBASE_DATABASE_URL.rstrip("/")
+        nodos = [n for n in datos.get("nodos", []) if n.get("node_id") != opts["node_id"]]
+        nodos.append({
+            "node_id": opts["node_id"],
+            "corral_id": opts["corral"] or 1,
+            "perfil": opts["perfil"],
+            "email": email,
+            "password": clave,
+        })
+        datos["nodos"] = sorted(nodos, key=lambda n: (n["corral_id"], n["node_id"]))
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_text(json.dumps(datos, indent=2, ensure_ascii=False), encoding="utf-8")
+        self.stdout.write(self.style.SUCCESS(f"Credenciales del nodo simulado guardadas en {ruta} (no se versiona)."))
+
+    def _configurar_nodo(self, node_id, rotar, mostrar=True):
         email = f"{node_id.lower()}@nodos.moncodairy.cl"
         clave = None
         try:
@@ -80,6 +110,8 @@ class Command(BaseCommand):
             "autorizado_en": timezone.now().isoformat(),
         })
         self.stdout.write(self.style.SUCCESS(f"Nodo {node_id} autorizado (uid {usuario.uid})."))
+        if not mostrar:
+            return email, clave
         if clave:
             self.stdout.write("Copia en nodo/CuidadodeTerneros/secrets.h (no se mostrará de nuevo):")
             self.stdout.write(f'  #define NODE_EMAIL    "{email}"')

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'core/theme.dart';
+import 'data/repository.dart';
 import 'screens/login_screen.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Offline-First: la interfaz lee la base local que llena SyncService.
+  Repository.instance = LocalRepository();
   runApp(const MoncoDairyApp());
 }
 

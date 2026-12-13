@@ -1,30 +1,64 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+// Pruebas de los índices de salud (mismos valores que django/sensores/tests.py,
+// para comprobar que el cálculo en el teléfono coincide con el del servidor).
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moncodairy_sense/core/indices.dart';
+import 'package:moncodairy_sense/data/local_db.dart';
 
-import 'package:moncodairy_sense/main.dart';
+Map<String, NivelIndice> niveles(Map<String, double> m, {int edad = 14, int? hora}) =>
+    {for (final i in calcularIndices(m, edadDias: edad, horaLocal: hora)) i.id: i.nivel};
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('ITH con la ecuación NRC y sus niveles', () {
+    expect(calcularIth(25, 60), closeTo(72.82, 0.01));
+    expect(calcularIth(20, 50), closeTo(65.25, 0.01));
+    expect(niveles({'temperatura_c': 25, 'humedad_pct': 60})['ith'], NivelIndice.riesgo);
+    expect(niveles({'temperatura_c': 20, 'humedad_pct': 50})['ith'], NivelIndice.optimo);
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  test('los índices se activan solo con los sensores necesarios', () {
+    expect(niveles({'temperatura_c': 18}).keys.toSet(), {'confort_termico'});
+    expect(niveles({'temperatura_c': 18, 'humedad_pct': 60}).keys.toSet(),
+        {'ith', 'confort_termico', 'riesgo_patogenos'});
+    expect(niveles({'nh3_ppm': 12, 'ruido_db': 90, 'co2_ppm': 900}).keys.toSet(),
+        {'amoniaco', 'confort_acustico', 'co2'});
+    final pend = {for (final p in indicesPendientes({'temperatura_c': 18})) p.id: p.faltan};
+    expect(pend['ith'], ['humedad_pct']);
+    expect(pend['amoniaco'], ['nh3_ppm']);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  test('confort térmico según edad y velocidad del aire', () {
+    expect(temperaturaCriticaInferior(10), 15.0);
+    expect(temperaturaCriticaInferior(40), 10.0);
+    expect(temperaturaCriticaInferior(0, 0.2), closeTo(9.0, 1e-9));
+    expect(temperaturaCriticaInferior(0, 2.0), closeTo(17.0, 1e-9));
+    final r = calcularIndices({'temperatura_c': 8.0}).single;
+    expect(r.nivel, NivelIndice.riesgo);
+    expect(r.recomendacion, contains('100 g'));
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('riesgo de patógenos con frío y aire saturado', () {
+    final r = calcularIndices({'temperatura_c': 10.0, 'humedad_pct': 95.0}).firstWhere((i) => i.id == 'riesgo_patogenos');
+    expect(r.valor, 75);
+    expect(r.nivel, NivelIndice.peligro);
+  });
+
+  test('iluminación: oscuridad en horario diurno', () {
+    expect(niveles({'luz_pct': 3}, hora: 11)['iluminacion'], NivelIndice.atencion);
+    expect(niveles({'luz_pct': 3}, hora: 22)['iluminacion'], NivelIndice.optimo);
+  });
+
+  test('lectura de la API con sensores variables', () {
+    final l = LecturaLocal.desdeApi({
+      'id': '1764770000_WEMOS-D1-01',
+      'corral_id': 1,
+      'dispositivo': 'WEMOS-D1-01',
+      'medido_ms': 1764770000000,
+      'recibido_ms': 1764770400000,
+      'retrasado': true,
+      'mediciones': {'temperatura_c': 9, 'luz_pct': 40.5},
+    })!;
+    expect(l.mediciones, {'temperatura_c': 9.0, 'luz_pct': 40.5});
+    expect(l.retrasado, isTrue);
+    expect(LecturaLocal.desdeApi({'id': 'x', 'mediciones': {}}), isNull);
   });
 }

@@ -38,7 +38,8 @@ SECRET_KEY = env(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env('DEBUG', default=False)
 
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
+# 10.0.2.2 = el PC visto desde el emulador de Android. Para el celular real agrega la IP del PC en .env.
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1', '10.0.2.2'])
 
 
 # Application definition
@@ -247,3 +248,6 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+
+# RBAC: corrales de maternidad (solo roles con permiso ver_maternidad reciben sus lecturas)
+CORRALES_MATERNIDAD = env.list('CORRALES_MATERNIDAD', cast=int, default=[3])

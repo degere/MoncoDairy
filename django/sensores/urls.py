@@ -2,16 +2,22 @@ from django.urls import path
 from .views import (
     AlertaDetailAPIView,
     AlertasAPIView,
+    CatalogoIndicesAPIView,
     CorralesEstadoAPIView,
+    FirebaseLoginAPIView,
     CorralHistorialAPIView,
     IngestaIoTAPIView,
     LoginPINAPIView,
     RefreshTokenPINAPIView,
     RegistroUsuarioPINAPIView,
     RolesListCreateAPIView,
+    SaludServidorAPIView,
     SensoresListCreateAPIView,
+    UsuarioAutorizadoDetalleAPIView,
+    UsuariosAutorizadosAPIView,
     SincronizarFirebaseAPIView,
     TelemetriaFirebaseAPIView,
+    TelemetriaSyncAPIView,
     UltimaTelemetriaFirebaseAPIView,
     VerificacionRFIDOrdeñaAPIView,
 )
@@ -19,6 +25,9 @@ from .views import (
 urlpatterns = [
     # Endpoints de Telemetría y Sincronización con Firebase Realtime Database
     path('api/telemetria/', TelemetriaFirebaseAPIView.as_view(), name='telemetria-firebase'),
+    path('api/telemetria/sync/', TelemetriaSyncAPIView.as_view(), name='telemetria-sync'),
+    path('api/indices/catalogo/', CatalogoIndicesAPIView.as_view(), name='indices-catalogo'),
+    path('api/salud/', SaludServidorAPIView.as_view(), name='salud-servidor'),
     path('api/telemetria/ultima/', UltimaTelemetriaFirebaseAPIView.as_view(), name='telemetria-ultima'),
     path('api/firebase/sincronizar/', SincronizarFirebaseAPIView.as_view(), name='firebase-sincronizar'),
 
@@ -36,7 +45,10 @@ urlpatterns = [
 
     # Endpoints Autenticación PIN + JWT y Roles RBAC
     path('api/auth/login-pin/', LoginPINAPIView.as_view(), name='login-pin'),
+    path('api/auth/firebase/', FirebaseLoginAPIView.as_view(), name='login-firebase'),
     path('api/auth/registro-pin/', RegistroUsuarioPINAPIView.as_view(), name='registro-pin'),
     path('api/auth/token/refresh/', RefreshTokenPINAPIView.as_view(), name='token-refresh'),
+    path('api/usuarios/', UsuariosAutorizadosAPIView.as_view(), name='usuarios-autorizados'),
+    path('api/usuarios/<int:usuario_id>/', UsuarioAutorizadoDetalleAPIView.as_view(), name='usuario-autorizado'),
     path('api/auth/roles/', RolesListCreateAPIView.as_view(), name='roles-list-create'),
 ]

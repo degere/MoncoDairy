@@ -22,6 +22,8 @@ import firebase_admin
 from firebase_admin import db as firebase_rtdb
 import requests
 
+from .indices import calcular_indices, nivel_maximo, normalizar_mediciones
+
 logger = logging.getLogger(__name__)
 
 NODO_TELEMETRIA = "telemetria"
@@ -107,63 +109,106 @@ def clasificar_nivel_humedad(humedad_pct: float) -> str:
     return "OK"
 
 
+def _iso_desde_ms(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, tz=dt_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ms_desde_iso(iso: str) -> Optional[int]:
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=dt_timezone.utc)
+    return int(dt.timestamp() * 1000)
+
+
 def validar_registro_telemetria(registro_id: str, raw: Any) -> Optional[dict[str, Any]]:
     """
-    Valida la estructura, tipos y rangos de un registro de `/telemetria/$registro_id`.
-    Retorna un diccionario normalizado o `None` si el registro es inválido/corrupto.
+    Valida un registro de `/telemetria/$registro_id` con cualquier combinación de sensores.
+
+    Acepta:
+      * Formato modular del nodo: {"dispositivo": "...", "mediciones": {"temperatura_c": .., "luz_pct": ..}}
+      * Formato anterior: {"lecturas_crudas": {"temperatura_celsius": .., "humedad_ambiente_pct": ..}}
+        y `dispositivo` como objeto {"node_id": ...}.
+    Retorna un diccionario normalizado (con índices de salud calculados según los sensores
+    presentes) o `None` si el registro es inválido/corrupto.
     """
     if not isinstance(raw, dict):
         return None
 
-    lecturas = raw.get("lecturas_crudas")
-    if not isinstance(lecturas, dict):
-        return None
-
     dispositivo = raw.get("dispositivo")
-    temp_raw = lecturas.get("temperatura_celsius")
-    hum_raw = lecturas.get("humedad_ambiente_pct")
-
+    if isinstance(dispositivo, dict):
+        dispositivo = dispositivo.get("node_id")
     if not isinstance(dispositivo, str) or not (1 <= len(dispositivo.strip()) <= 64):
         return None
-    if isinstance(temp_raw, bool) or not isinstance(temp_raw, (int, float)):
-        return None
-    if isinstance(hum_raw, bool) or not isinstance(hum_raw, (int, float)):
+
+    crudas: dict[str, Any] = {}
+    for campo in ("lecturas_crudas", "mediciones"):
+        bloque = raw.get(campo)
+        if bloque is None:
+            continue
+        if not isinstance(bloque, dict):
+            return None
+        crudas.update(bloque)
+    mediciones = normalizar_mediciones(crudas)
+    if not mediciones:
         return None
 
-    temp = float(temp_raw)
-    hum = float(hum_raw)
-
-    if not (TEMP_MIN_SENSOR <= temp <= TEMP_MAX_SENSOR):
-        return None
-    if not (HUM_MIN_SENSOR <= hum <= HUM_MAX_SENSOR):
-        return None
+    temp = mediciones.get("temperatura_c")
+    hum = mediciones.get("humedad_pct")
 
     corral_id_raw = raw.get("corral_id", 1)
     corral_id = int(corral_id_raw) if isinstance(corral_id_raw, (int, float)) and not isinstance(corral_id_raw, bool) else 1
 
+    recibido_raw = raw.get("recibido_ms")
+    recibido_ms = int(recibido_raw) if isinstance(recibido_raw, (int, float)) and not isinstance(recibido_raw, bool) else None
+
     timestamp = raw.get("timestamp")
     if not isinstance(timestamp, str) or not timestamp.strip():
-        timestamp = timezone.now().isoformat()
+        marcas = raw.get("marcas_tiempo") if isinstance(raw.get("marcas_tiempo"), dict) else {}
+        ts_ms = marcas.get("timestamp")
+        if isinstance(ts_ms, (int, float)) and not isinstance(ts_ms, bool):
+            timestamp = _iso_desde_ms(int(ts_ms))
+        elif recibido_ms is not None:
+            timestamp = _iso_desde_ms(recibido_ms)
+        else:
+            timestamp = timezone.now().isoformat()
+    medido_ms = _ms_desde_iso(timestamp)
+    if recibido_ms is None:
+        recibido_ms = medido_ms
 
     fecha_local = raw.get("fecha_local")
     if not isinstance(fecha_local, str):
         fecha_local = ""
 
+    hora_local = None
+    if medido_ms is not None:
+        hora_local = timezone.localtime(datetime.fromtimestamp(medido_ms / 1000, tz=dt_timezone.utc)).hour
+
+    meta = raw.get("meta") if isinstance(raw.get("meta"), dict) else {}
     ubicacion = f"Corral {corral_id} ({dispositivo.strip()})"
     alertas = evaluar_riesgos_sanitarios(temp, hum, ubicacion=ubicacion)
+    indices = calcular_indices(mediciones, hora_local=hora_local)
 
     return {
         "id": str(registro_id),
         "dispositivo": dispositivo.strip(),
         "corral_id": corral_id,
-        "temperatura_celsius": round(temp, 2),
-        "humedad_ambiente_pct": round(hum, 2),
+        "temperatura_celsius": temp,
+        "humedad_ambiente_pct": hum,
+        "mediciones": mediciones,
         "timestamp": timestamp,
+        "medido_ms": medido_ms,
+        "recibido_ms": recibido_ms,
+        "retrasado": bool(meta.get("retrasado", False)),
         "fecha_local": fecha_local,
-        "nivel_humedad": clasificar_nivel_humedad(hum),
-        "temperatura_baja": temp < 12.0,
-        "rango_fisico_valido": (TEMP_MIN_FISICO_TERNERERA <= temp <= TEMP_MAX_FISICO_TERNERERA),
+        "nivel_humedad": clasificar_nivel_humedad(hum) if hum is not None else None,
+        "temperatura_baja": (temp < 12.0) if temp is not None else None,
+        "rango_fisico_valido": temp is None or (TEMP_MIN_FISICO_TERNERERA <= temp <= TEMP_MAX_FISICO_TERNERERA),
         "alertas_detectadas": alertas,
+        "indices": indices,
+        "nivel_general": nivel_maximo(indices),
     }
 
 
@@ -249,14 +294,9 @@ class FirebaseService:
         resp.raise_for_status()
         return resp.json() or {}
 
-    def obtener_telemetria(self, limit: int = 50, dispositivo: Optional[str] = None) -> list[dict[str, Any]]:
-        """
-        Recupera y valida los últimos registros del nodo `/telemetria` en Firebase Realtime Database.
-        Devuelve los registros ordenados del más reciente al más antiguo.
-        """
+    def _leer_crudos(self, limit: int) -> dict[str, Any]:
+        """Lee los últimos `limit` registros crudos de `/telemetria` (ordenados por clave)."""
         limit = max(1, min(int(limit), 500))
-        raw_data: Any = None
-
         try:
             if self._usar_admin_sdk():
                 ref = firebase_rtdb.reference(NODO_TELEMETRIA)
@@ -270,20 +310,71 @@ class FirebaseService:
         except Exception as exc:
             logger.error("Error al consultar /telemetria en Firebase: %s", exc)
             raise
+        return raw_data if isinstance(raw_data, dict) else {}
 
-        if not isinstance(raw_data, dict):
-            return []
-
+    def obtener_telemetria(
+        self,
+        limit: int = 50,
+        dispositivo: Optional[str] = None,
+        solo_temp_hum: bool = True,
+    ) -> list[dict[str, Any]]:
+        """
+        Recupera y valida los últimos registros del nodo `/telemetria` en Firebase Realtime Database.
+        Devuelve los registros ordenados del más reciente al más antiguo.
+        Con `solo_temp_hum=True` (por defecto, para las vistas antiguas) descarta lecturas
+        que no traen temperatura y humedad.
+        """
+        raw_data = self._leer_crudos(limit)
         registros: list[dict[str, Any]] = []
         for reg_id in sorted(raw_data.keys(), reverse=True):
             validado = validar_registro_telemetria(reg_id, raw_data[reg_id])
             if validado is None:
+                continue
+            if solo_temp_hum and (validado["temperatura_celsius"] is None or validado["humedad_ambiente_pct"] is None):
                 continue
             if dispositivo and validado["dispositivo"].lower() != dispositivo.strip().lower():
                 continue
             registros.append(validado)
 
         return registros
+
+    def _leer_desde_recibido(self, desde_ms: int, limit: int) -> dict[str, Any]:
+        """Registros con recibido_ms > desde_ms, ordenados por llegada (necesita el índice)."""
+        if self._usar_admin_sdk():
+            ref = firebase_rtdb.reference(NODO_TELEMETRIA)
+            raw_data = ref.order_by_child("recibido_ms").start_at(desde_ms + 1).limit_to_first(limit).get()
+        else:
+            params = {
+                "orderBy": json.dumps("recibido_ms"),
+                "startAt": str(desde_ms + 1),
+                "limitToFirst": str(limit),
+            }
+            raw_data = self._rest_get(NODO_TELEMETRIA, params=params)
+        return dict(raw_data) if isinstance(raw_data, dict) else {}
+
+    def obtener_lecturas_desde(self, desde_ms: int, ventana: int = 500) -> list[dict[str, Any]]:
+        """
+        Lecturas (cualquier combinación de sensores) que llegaron a Firebase después de `desde_ms`,
+        según la hora de llegada (`recibido_ms`), no la hora de medición. Así la app también recibe
+        las lecturas que el nodo guardó sin internet y reenvió tarde.
+        Usa una consulta por `recibido_ms` (requiere ".indexOn": ["recibido_ms"] en las reglas
+        de /telemetria). Mientras ese índice no exista, revisa los últimos `ventana` registros
+        por clave (~1,4 h con un nodo cada 10 s): un corte más largo puede dejar lecturas
+        antiguas fuera de la ventana (siguen en Firebase, pero la app no las recibe).
+        """
+        try:
+            raw_data = self._leer_desde_recibido(desde_ms, ventana)
+        except Exception as exc:
+            logger.info("Consulta por recibido_ms no disponible (falta .indexOn), uso ventana por clave: %s", exc)
+            raw_data = self._leer_crudos(ventana)
+        lecturas = []
+        for reg_id, raw in raw_data.items():
+            validado = validar_registro_telemetria(reg_id, raw)
+            if validado is None or (validado["recibido_ms"] or 0) <= desde_ms:
+                continue
+            lecturas.append(validado)
+        lecturas.sort(key=lambda r: (r["recibido_ms"] or 0, r["id"]))
+        return lecturas
 
     def obtener_ultima_lectura(self, dispositivo: Optional[str] = None) -> Optional[dict[str, Any]]:
         """

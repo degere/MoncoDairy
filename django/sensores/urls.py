@@ -13,6 +13,8 @@ from .views import (
     LoginPINAPIView,
     RefreshTokenPINAPIView,
     RegistroUsuarioPINAPIView,
+    ReporteAmbientalAPIView,
+    ReportesDisponiblesAPIView,
     RolesListCreateAPIView,
     SaludServidorAPIView,
     SensoresListCreateAPIView,
@@ -33,6 +35,10 @@ urlpatterns = [
     path('api/salud/', SaludServidorAPIView.as_view(), name='salud-servidor'),
     path('api/telemetria/ultima/', UltimaTelemetriaFirebaseAPIView.as_view(), name='telemetria-ultima'),
     path('api/firebase/sincronizar/', SincronizarFirebaseAPIView.as_view(), name='firebase-sincronizar'),
+
+    # Reportes ambientales (administrador)
+    path('api/reportes/ambientales/', ReporteAmbientalAPIView.as_view(), name='reporte-ambiental'),
+    path('api/reportes/ambientales/disponibles/', ReportesDisponiblesAPIView.as_view(), name='reportes-disponibles'),
 
     # Endpoints de Corrales, Sensores y Alertas Sanitarias
     path('api/corrales/', CorralesEstadoAPIView.as_view(), name='corrales-estado'),

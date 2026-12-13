@@ -38,6 +38,7 @@ def construir_permisos_rol(rol_nombre: str) -> dict:
         "editar_umbrales": rol in ["ADMINISTRADOR", "VETERINARIO"],
         "configurar_servidor": rol == "ADMINISTRADOR",
         "gestionar_usuarios": rol == "ADMINISTRADOR",
+        "ver_reportes": rol == "ADMINISTRADOR",       # reportes ambientales por día/semana/mes/año
     }
 
 

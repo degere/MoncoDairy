@@ -134,3 +134,62 @@ class ConfiguracionCorral(models.Model):
 
     def __str__(self):
         return f"Corral {self.corral_id} ({self.edad_dias} días)"
+
+
+# ----------------------------------------------------------------------------
+# Reportes ambientales
+# Firebase guarda la telemetría cruda solo DIAS_RETENCION_TELEMETRIA días (plan gratuito).
+# Antes de borrarla, Django la consolida en resúmenes por hora, que ocupan muy poco
+# (9 variables x 24 h x 365 días ~ 80.000 filas por corral al año) y permiten reportes
+# de días, semanas, meses y años.
+# ----------------------------------------------------------------------------
+ORIGENES_RESUMEN = [('nodo', 'Nodo (real o simulador)'), ('demo', 'Histórico de demostración')]
+
+
+class ResumenAmbientalHora(models.Model):
+    """Mínimo, máximo, suma y cantidad de lecturas de una variable, en un corral, durante una hora (UTC)."""
+    corral_id = models.PositiveSmallIntegerField(db_index=True)
+    hora = models.DateTimeField(db_index=True)
+    variable = models.CharField(max_length=40)  # clave de indices.VARIABLES o "ith"
+    origen = models.CharField(max_length=8, choices=ORIGENES_RESUMEN, default='nodo')
+    n = models.PositiveIntegerField(default=0)
+    suma = models.FloatField(default=0.0)
+    minimo = models.FloatField()
+    maximo = models.FloatField()
+
+    class Meta:
+        db_table = 'resumen_ambiental_hora'
+        constraints = [
+            models.UniqueConstraint(fields=['corral_id', 'hora', 'variable', 'origen'], name='uniq_resumen_hora'),
+        ]
+        indexes = [models.Index(fields=['corral_id', 'origen', 'hora'])]
+
+    def __str__(self):
+        return f"Corral {self.corral_id} {self.variable} {self.hora:%Y-%m-%d %H}h"
+
+
+class ResumenNivelHora(models.Model):
+    """Cuántas lecturas de esa hora quedaron en cada nivel de salud (el peor índice de cada lectura)."""
+    corral_id = models.PositiveSmallIntegerField(db_index=True)
+    hora = models.DateTimeField(db_index=True)
+    origen = models.CharField(max_length=8, choices=ORIGENES_RESUMEN, default='nodo')
+    optimo = models.PositiveIntegerField(default=0)
+    atencion = models.PositiveIntegerField(default=0)
+    riesgo = models.PositiveIntegerField(default=0)
+    peligro = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'resumen_nivel_hora'
+        constraints = [
+            models.UniqueConstraint(fields=['corral_id', 'hora', 'origen'], name='uniq_nivel_hora'),
+        ]
+
+
+class EstadoConsolidacion(models.Model):
+    """Cursor de la consolidación: hasta qué `recibido_ms` de Firebase ya se resumió."""
+    clave = models.CharField(max_length=40, unique=True)
+    valor_ms = models.BigIntegerField(default=0)
+    actualizado_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'estado_consolidacion'

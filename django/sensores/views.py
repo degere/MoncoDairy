@@ -922,3 +922,97 @@ class ConfiguracionCorralDetalleAPIView(APIView):
         serializer.save(actualizado_por=getattr(request.user, 'email', '') or str(request.user))
         logger.info("Corral %s configurado por %s: %s", corral_id, request.user, serializer.data)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+# ----------------------------------------------------------------------------
+# Reportes ambientales (solo administrador: permiso `ver_reportes`)
+# ----------------------------------------------------------------------------
+def _parametros_reporte(request):
+    """Corral pedido (o todos los permitidos) y si se incluye el histórico de demostración."""
+    from . import reportes
+
+    incluir_demo = request.query_params.get('demo', '1') != '0'
+    permitidos = reportes.corrales_con_datos(incluir_demo)
+    permisos = getattr(request.user, 'permisos', {})
+    if not getattr(request.user, 'is_superuser', False) and not permisos.get('ver_maternidad'):
+        maternidad = set(getattr(settings, 'CORRALES_MATERNIDAD', []))
+        permitidos = [c for c in permitidos if c not in maternidad]
+    corral = request.query_params.get('corral', 'todos')
+    if corral in ('', 'todos'):
+        return permitidos, permitidos, incluir_demo, None
+    try:
+        corral_id = int(corral)
+    except ValueError:
+        return None, permitidos, incluir_demo, "corral debe ser un número o 'todos'."
+    if corral_id not in permitidos:
+        return [], permitidos, incluir_demo, None
+    return [corral_id], permitidos, incluir_demo, None
+
+
+class ReportesDisponiblesAPIView(APIView):
+    """
+    GET /api/reportes/ambientales/disponibles/?corral=<id|todos>&demo=<1|0>
+    Qué períodos (día, semana, mes, año) tienen datos suficientes para un reporte.
+    """
+    permission_classes = [TienePermiso('ver_reportes')]
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request, *args, **kwargs):
+        from . import reportes
+        from .models import ResumenAmbientalHora
+
+        aviso = reportes.consolidar_si_corresponde()
+        corrales, permitidos, incluir_demo, error = _parametros_reporte(request)
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+        datos = reportes.disponibilidad(corrales, incluir_demo)
+        return Response({
+            "status": "success",
+            "corrales_con_datos": permitidos,
+            "hay_demo": ResumenAmbientalHora.objects.filter(origen='demo').exists(),
+            "aviso": aviso,
+            **datos,
+        }, status=status.HTTP_200_OK)
+
+
+class ReporteAmbientalAPIView(APIView):
+    """
+    GET /api/reportes/ambientales/?periodo=<dia|semana|mes|anio>&corral=<id|todos>&demo=<1|0>&formato=<json|csv>
+    Mínimo, promedio y máximo por variable, serie temporal, tiempo en cada nivel de salud y hallazgos.
+    Responde 409 si los datos no cubren el período pedido.
+    """
+    permission_classes = [TienePermiso('ver_reportes')]
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request, *args, **kwargs):
+        from django.http import HttpResponse
+        from . import reportes
+
+        periodo = request.query_params.get('periodo', '')
+        if periodo not in reportes.PERIODOS:
+            return Response({"error": f"periodo debe ser uno de: {', '.join(reportes.PERIODOS)}."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        aviso = reportes.consolidar_si_corresponde()
+        corrales, _permitidos, incluir_demo, error = _parametros_reporte(request)
+        if error:
+            return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
+
+        disp = reportes.disponibilidad(corrales, incluir_demo)
+        estado_periodo = next(p for p in disp["periodos"] if p["id"] == periodo)
+        if not estado_periodo["disponible"]:
+            return Response({"error": "No hay datos que cubran este período.", "motivo": estado_periodo["motivo"]},
+                            status=status.HTTP_409_CONFLICT)
+
+        edad = 14
+        if corrales and len(corrales) == 1:
+            config = ConfiguracionCorral.objects.filter(corral_id=corrales[0]).first()
+            edad = config.edad_dias if config else edad
+        reporte = reportes.generar_reporte(periodo, corrales, incluir_demo, edad_dias=edad)
+        reporte["aviso"] = aviso
+
+        if request.query_params.get('formato') == 'csv':
+            nombre = f"reporte_{periodo}_{'corral' + str(corrales[0]) if len(corrales or []) == 1 else 'todos'}.csv"
+            resp = HttpResponse(reportes.reporte_a_csv(reporte), content_type='text/csv; charset=utf-8')
+            resp['Content-Disposition'] = f'attachment; filename="{nombre}"'
+            return resp
+        return Response({"status": "success", **reporte}, status=status.HTTP_200_OK)

@@ -30,6 +30,22 @@ class ApiClient {
   Future<dynamic> put(String ruta, Map<String, dynamic> cuerpo) =>
       _enviar('PUT', ruta, cuerpo);
 
+  /// GET que devuelve el cuerpo como texto (por ejemplo, un CSV).
+  Future<String> getTexto(String ruta) async {
+    var resp = await _una('GET', ruta, null);
+    if (resp.statusCode == 401 &&
+        await AuthService.instance.refrescarTokens()) {
+      resp = await _una('GET', ruta, null);
+    }
+    final texto = utf8.decode(resp.bodyBytes);
+    if (resp.statusCode >= 200 && resp.statusCode < 300) return texto;
+    dynamic datos;
+    try {
+      datos = jsonDecode(texto);
+    } catch (_) {}
+    throw ApiException(_mensajeError(resp.statusCode, datos), resp.statusCode);
+  }
+
   Future<dynamic> _enviar(String metodo, String ruta,
       [Map<String, dynamic>? cuerpo]) async {
     var resp = await _una(metodo, ruta, cuerpo);

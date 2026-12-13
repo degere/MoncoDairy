@@ -9,6 +9,7 @@ import '../widgets/common.dart';
 import '../widgets/salud_widgets.dart';
 import 'login_screen.dart';
 import 'corrales_config_screen.dart';
+import 'reportes_screen.dart';
 import 'usuarios_screen.dart';
 
 /// Ajustes. Cada sección aparece solo si el rol tiene el permiso correspondiente
@@ -16,8 +17,16 @@ import 'usuarios_screen.dart';
 class AjustesScreen extends StatelessWidget {
   const AjustesScreen({super.key});
 
+  /// Al abrir Ajustes por primera vez se renuevan los tokens, así los permisos
+  /// (y un rol cambiado por el administrador) se ven sin cerrar sesión.
+  static bool _permisosRenovados = false;
+
   @override
   Widget build(BuildContext context) {
+    if (!_permisosRenovados) {
+      _permisosRenovados = true;
+      Future.microtask(AuthService.instance.refrescarTokens);
+    }
     return ValueListenableBuilder<SesionUsuario?>(
       valueListenable: AuthService.instance.sesion,
       builder: (context, sesion, _) {
@@ -83,6 +92,24 @@ class AjustesScreen extends StatelessWidget {
                 ]),
               ),
             ],
+            if (sesion.puede('ver_reportes')) ...[
+              const SizedBox(height: 16),
+              _seccion('Reportes'),
+              AppCard(
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ReportesScreen())),
+                child: const Row(children: [
+                  Icon(Icons.insert_chart_outlined, color: AppColors.green),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                        'Reportes ambientales\nDía, semana, mes o año, según los datos disponibles',
+                        style: TextStyle(fontSize: 13)),
+                  ),
+                  Icon(Icons.chevron_right),
+                ]),
+              ),
+            ],
             if (sesion.puede('gestionar_usuarios')) ...[
               const SizedBox(height: 16),
               _seccion('Administración'),
@@ -119,6 +146,7 @@ class AjustesScreen extends StatelessWidget {
       if (s.puede('ver_indices')) 'ver lecturas e índices de salud',
       if (s.puede('recibir_alertas')) 'recibir alertas',
       if (s.puede('ver_maternidad')) 'ver el corral de partos',
+      if (s.puede('ver_reportes')) 'ver reportes ambientales',
       if (s.puede('gestionar_usuarios')) 'gestionar usuarios',
     ];
     return permitido.isEmpty

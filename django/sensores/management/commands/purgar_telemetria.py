@@ -23,6 +23,15 @@ class Command(BaseCommand):
         parser.add_argument("--simular", action="store_true")
 
     def handle(self, *args, **opts):
+        if not opts["simular"]:
+            # Antes de borrar, todo lo crudo queda resumido para los reportes (días, semanas, meses, años).
+            from django.core.management.base import CommandError
+            from sensores.reportes import consolidar_telemetria
+            try:
+                r = consolidar_telemetria(max_lecturas=10_000_000)
+            except Exception as exc:
+                raise CommandError(f"No se borró nada: falló la consolidación para reportes ({exc}).")
+            self.stdout.write(f"Consolidadas para reportes: {r['sumadas']} lecturas.")
         limite_ms = int((time.time() - opts["dias"] * 86400) * 1000)
         ref = fb_db.reference("telemetria")
         total = 0

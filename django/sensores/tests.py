@@ -778,3 +778,75 @@ class EstadoCamaTests(TestCase):
         niveles = {v: {i["id"]: i["nivel"] for i in calcular_indices({"humedad_cama_pct": v})}["estado_cama"]
                    for v in (50, 65, 80)}
         self.assertEqual(niveles, {50: "OPTIMO", 65: "ATENCION", 80: "RIESGO"})
+
+
+class ReportesAmbientalesTests(TestCase):
+    """Consolidación por hora, disponibilidad según cobertura y permisos del reporte."""
+
+    def setUp(self):
+        cache.clear()
+        from datetime import timedelta
+        from .reportes import acumular_lecturas
+        self.timedelta = timedelta
+        self.acumular = acumular_lecturas
+        roles = {n: Rol.objects.create(nombre=n) for n in ["ADMINISTRADOR", "TERNERERO"]}
+        self.admin = Usuario.objects.create(rol=roles["ADMINISTRADOR"], nombre="A", email="a@example.com",
+                                            password_hash="x")
+        self.ternerero = Usuario.objects.create(rol=roles["TERNERERO"], nombre="T", email="t@example.com",
+                                                password_hash="x")
+        # Evita llamar a Firebase: la consolidación previa al reporte no hace nada en las pruebas.
+        p = patch("sensores.reportes.consolidar_si_corresponde", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _cliente(self, usuario):
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + generar_tokens_para_usuario(usuario)["access"])
+        return c
+
+    def _lectura(self, hace, corral=2, temp=20.0, hum=60.0, nivel="OPTIMO", ith=None):
+        ms = int((timezone.now() - hace).timestamp() * 1000)
+        indices = [{"id": "ith", "valor": ith}] if ith is not None else []
+        return {"corral_id": corral, "medido_ms": ms, "recibido_ms": ms, "mediciones":
+                {"temperatura_c": temp, "humedad_pct": hum}, "indices": indices, "nivel_general": nivel}
+
+    def test_acumula_min_max_promedio_por_hora(self):
+        from .models import ResumenAmbientalHora, ResumenNivelHora
+        base = self.timedelta(hours=3)
+        self.acumular([self._lectura(base, temp=10.0, ith=60), self._lectura(base, temp=20.0, nivel="RIESGO")])
+        self.acumular([self._lectura(base, temp=30.0)])  # una segunda pasada suma, no reemplaza
+        fila = ResumenAmbientalHora.objects.get(variable="temperatura_c")
+        self.assertEqual((fila.n, fila.minimo, fila.maximo, fila.suma), (3, 10.0, 30.0, 60.0))
+        self.assertTrue(ResumenAmbientalHora.objects.filter(variable="ith").exists())
+        niv = ResumenNivelHora.objects.get()
+        self.assertEqual((niv.optimo, niv.riesgo), (2, 1))
+
+    def test_periodos_solo_si_los_datos_los_cubren(self):
+        from .reportes import disponibilidad
+        self.acumular([self._lectura(self.timedelta(days=9)), self._lectura(self.timedelta(hours=1))])
+        estado = {p["id"]: p["disponible"] for p in disponibilidad(None)["periodos"]}
+        self.assertEqual(estado, {"dia": True, "semana": True, "mes": False, "anio": False})
+        vacio = disponibilidad([99])["periodos"]
+        self.assertFalse(any(p["disponible"] for p in vacio))
+
+    def test_endpoint_permisos_cobertura_y_csv(self):
+        self.acumular([self._lectura(self.timedelta(days=8), temp=25.0),  # fuera de la semana, pero la cubre
+                       self._lectura(self.timedelta(days=2), temp=31.0, hum=70.0, ith=82.0, nivel="PELIGRO"),
+                       self._lectura(self.timedelta(hours=2), temp=18.0)])
+        url = "/api/reportes/ambientales/"
+        self.assertEqual(self._cliente(self.ternerero).get(url, {"periodo": "dia"}).status_code,
+                         status.HTTP_403_FORBIDDEN)
+        admin = self._cliente(self.admin)
+        disp = admin.get(url + "disponibles/").json()
+        self.assertEqual(disp["corrales_con_datos"], [2])
+        self.assertEqual(admin.get(url, {"periodo": "mes"}).status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(admin.get(url, {"periodo": "otro"}).status_code, status.HTTP_400_BAD_REQUEST)
+        rep = admin.get(url, {"periodo": "semana", "corral": "2"}).json()
+        temp = next(v for v in rep["variables"] if v["clave"] == "temperatura_c")
+        self.assertEqual((temp["min"], temp["max"], temp["lecturas"]), (18.0, 31.0, 2))
+        self.assertEqual(rep["niveles"]["PELIGRO"]["lecturas"], 1)
+        self.assertTrue(any("78" in h["texto"] for h in rep["hallazgos"]))
+        csv_resp = admin.get(url, {"periodo": "semana", "formato": "csv"})
+        self.assertEqual(csv_resp.status_code, status.HTTP_200_OK)
+        self.assertIn("text/csv", csv_resp["Content-Type"])
+        self.assertIn("Temperatura del aire", csv_resp.content.decode("utf-8-sig"))

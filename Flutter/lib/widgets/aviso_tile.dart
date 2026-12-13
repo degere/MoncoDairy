@@ -9,24 +9,35 @@ class AvisoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: Text(aviso.titulo, style: const TextStyle(fontWeight: FontWeight.w600))),
-          const SizedBox(width: 8),
-          aviso.pendiente
-              ? const Pill('PENDIENTE', bg: AppColors.redSoft, fg: AppColors.red)
-              : Pill('RESUELTO — ${aviso.resueltoTexto}', bg: AppColors.greenSoft, fg: AppColors.green),
-        ]),
-        const SizedBox(height: 6),
-        Text(aviso.detalle, style: const TextStyle(fontSize: 13)),
-        const SizedBox(height: 6),
-        Row(children: [
-          const Icon(Icons.schedule, size: 13, color: AppColors.textMuted),
-          const SizedBox(width: 4),
-          Text(aviso.tiempo, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-        ]),
-      ]),
+    final estado = aviso.pendiente ? 'Pendiente' : 'Resuelto';
+    return Semantics(
+      container: true,
+      label: '${aviso.titulo}. $estado. ${aviso.detalle}. ${aviso.tiempo}',
+      child: ExcludeSemantics(
+        child: AppCard(
+          acento: aviso.pendiente ? AppColors.red : AppColors.greenLight,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            aviso.pendiente
+                ? const Pill('PENDIENTE', bg: AppColors.redSoft, fg: AppColors.red, icon: Icons.error)
+                : Pill(
+                    aviso.resueltoTexto == null ? 'RESUELTO' : 'RESUELTO - ${aviso.resueltoTexto}',
+                    bg: AppColors.greenSoft,
+                    fg: AppColors.green,
+                    icon: Icons.check_circle,
+                  ),
+            const SizedBox(height: 10),
+            Text(aviso.titulo, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(aviso.detalle, style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: 8),
+            Row(children: [
+              const Icon(Icons.schedule, size: 18, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+              Text(aviso.tiempo, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ]),
+        ),
+      ),
     );
   }
 }

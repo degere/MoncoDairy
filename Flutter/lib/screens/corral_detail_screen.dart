@@ -34,141 +34,151 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
   }
 
   Widget _contenido(BuildContext context, Corral corral, bool error) {
-    final critico = corral.nivelHumedad == Nivel.critico;
+    final nivel = corral.nivelHumedad;
+    final critico = nivel == Nivel.critico;
+    final textos = Theme.of(context).textTheme;
+    final estadoDatos = error
+        ? 'Sin conexión: se muestra el último dato recibido'
+        : corral.enVivo
+            ? 'En tiempo real · ${corral.dispositivo ?? 'sensor'}'
+            : corral.antiguedadSegundos != null
+                ? 'Sin datos recientes · última lectura hace ${_hace(corral.antiguedadSegundos!)}'
+                : 'Datos simulados';
     return Scaffold(
-      appBar: AppBar(
-        title: Text(corral.nombre, style: const TextStyle(fontSize: 16)),
-        actions: const [Padding(padding: EdgeInsets.only(right: 16), child: OnlineBadge())],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text('${corral.nombre} — ${corral.descripcion}',
-              style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w600)),
-          Text(
-              error
-                  ? 'Sin conexión: mostrando el último dato recibido'
-                  : corral.enVivo
-                      ? 'En tiempo real · ${corral.dispositivo ?? 'sensor'}'
-                      : corral.antiguedadSegundos != null
-                          ? 'Sin datos recientes · última lectura hace ${_hace(corral.antiguedadSegundos!)}'
-                          : 'Datos simulados',
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-          const SizedBox(height: 14),
-          if (critico) ...[
-            AppCard(
-              color: AppColors.redSoft,
-              borderColor: AppColors.red,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Icon(Icons.warning_amber_rounded, color: AppColors.red, size: 20),
-                  const SizedBox(width: 6),
-                  const Expanded(
-                      child: Text('AVISO PREVENTIVO',
-                          style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w600))),
-                  const Pill('URGENTE', bg: Colors.white, fg: AppColors.red),
-                ]),
-                const SizedBox(height: 8),
-                const Text('Humedad en aumento', style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  const Text('Nivel actual:', style: TextStyle(fontSize: 12)),
-                  Text('${corral.humedad.toStringAsFixed(0)}%', style: const TextStyle(fontWeight: FontWeight.w700)),
-                ]),
-                const Text('Variación: Subió 8% en las últimas 2 horas', style: TextStyle(fontSize: 12)),
-                const SizedBox(height: 8),
-                const Row(children: [
-                  Icon(Icons.info_outline, size: 16, color: AppColors.red),
-                  SizedBox(width: 6),
-                  Text('Posible cambio de paja necesario', style: TextStyle(color: AppColors.red, fontSize: 12)),
-                ]),
+      body: Column(children: [
+        EncabezadoMarca(
+          padding: const EdgeInsets.fromLTRB(8, 8, 20, 20),
+          child: SafeArea(
+            bottom: false,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                IconButton(
+                  tooltip: 'Volver',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back, color: Colors.white, size: 26),
+                ),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(corral.nombre, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+                  ),
+                ),
+                OnlineBadge(enLinea: corral.enVivo && !error, sobreOscuro: true),
               ]),
-            ),
-            const SizedBox(height: 12),
-          ],
-          _MedidaCard(
-            icono: Icons.water_drop,
-            iconoColor: AppColors.blue,
-            titulo: 'HUMEDAD DE LA PAJA',
-            pill: critico ? const Pill('Crítico', bg: AppColors.redSoft, fg: AppColors.red) : null,
-            valor: '${corral.humedad.toStringAsFixed(0)}%',
-            valorColor: nivelColor(corral.nivelHumedad),
-            detalle: 'Límite seguro: 65%',
-            progreso: corral.humedad,
-            color: nivelColor(corral.nivelHumedad),
+              Padding(
+                padding: const EdgeInsets.only(left: 12, top: 4),
+                child: Text('${corral.descripcion} · $estadoDatos',
+                    style: const TextStyle(fontSize: 14, color: Color(0xFFD7EAD8))),
+              ),
+            ]),
           ),
-          const SizedBox(height: 12),
-          _MedidaCard(
-            icono: Icons.thermostat,
-            iconoColor: AppColors.blue,
-            titulo: 'TEMPERATURA',
-            pill: corral.temperaturaBaja ? const Pill('Baja', bg: AppColors.blueSoft, fg: AppColors.blue) : null,
-            valor: '${corral.temperatura.toStringAsFixed(0)}°C',
-            valorColor: AppColors.blue,
-            detalle: 'Rango óptimo: 12-18°C',
-            progreso: (corral.temperatura / 30 * 100),
-            color: AppColors.blue,
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (critico) ...[
+                AppCard(
+                  color: AppColors.redSoft,
+                  borderColor: AppColors.red,
+                  borderWidth: 1.5,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Row(children: [
+                      Icon(Icons.error, color: AppColors.red, size: 26),
+                      SizedBox(width: 8),
+                      Expanded(
+                          child: Text('Humedad muy alta',
+                              style: TextStyle(color: AppColors.red, fontSize: 19, fontWeight: FontWeight.w800))),
+                    ]),
+                    const SizedBox(height: 6),
+                    Text('La humedad está en ${corral.humedad.toStringAsFixed(0)}% (máximo seguro: 60%).', style: textos.bodyMedium),
+                    const SizedBox(height: 6),
+                    Text('Qué hacer: revisa la cama y cambia la paja si está húmeda.',
+                        style: textos.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+                const SizedBox(height: 14),
+              ],
+              _MedidaCard(
+                icono: Icons.water_drop,
+                titulo: 'Humedad de la paja',
+                estado: NivelPill(nivel),
+                gauge: GaugeCircular(
+                    valor: corral.humedad, color: nivelColor(nivel), texto: '${corral.humedad.toStringAsFixed(0)}%', tamano: 96),
+                detalle: 'Normal hasta 60%',
+              ),
+              const SizedBox(height: 14),
+              _MedidaCard(
+                icono: Icons.thermostat,
+                titulo: 'Temperatura',
+                estado: corral.temperaturaBaja
+                    ? const Pill('Baja', bg: AppColors.blueSoft, fg: AppColors.blue, icon: Icons.arrow_downward)
+                    : const Pill('Normal', bg: AppColors.greenSoft, fg: AppColors.green, icon: Icons.check_circle),
+                gauge: GaugeCircular(
+                    valor: (corral.temperatura / 30 * 100),
+                    color: AppColors.blue,
+                    texto: '${corral.temperatura.toStringAsFixed(0)}°',
+                    tamano: 96),
+                detalle: 'Rango óptimo: 12 a 18 °C',
+              ),
+              const SizedBox(height: 18),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.show_chart, size: 24),
+                label: const Text('Ver detalle del sensor'),
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => SensorDetailScreen(corral: corral))),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-              foregroundColor: AppColors.green,
-              side: const BorderSide(color: AppColors.green, width: 1.5),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            icon: const Icon(Icons.manage_search),
-            label: const Text('Ver detalle del sensor'),
-            onPressed: () =>
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => SensorDetailScreen(corral: corral))),
-          ),
-        ],
-      ),
+        ),
+      ]),
     );
   }
 }
 
 class _MedidaCard extends StatelessWidget {
   final IconData icono;
-  final Color iconoColor;
   final String titulo;
-  final Widget? pill;
-  final String valor;
-  final Color valorColor;
+  final Widget estado;
+  final Widget gauge;
   final String detalle;
-  final double progreso;
-  final Color color;
 
   const _MedidaCard({
     required this.icono,
-    required this.iconoColor,
     required this.titulo,
-    required this.pill,
-    required this.valor,
-    required this.valorColor,
+    required this.estado,
+    required this.gauge,
     required this.detalle,
-    required this.progreso,
-    required this.color,
   });
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(icono, size: 18, color: iconoColor),
-          const SizedBox(width: 8),
-          Expanded(child: Text(titulo, style: const TextStyle(fontSize: 13))),
-          if (pill != null) pill!,
-        ]),
-        const SizedBox(height: 8),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text(valor, style: TextStyle(color: valorColor, fontWeight: FontWeight.w600)),
-          Text(detalle, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-        ]),
-        const SizedBox(height: 8),
-        LevelBar(value: progreso, color: color),
-      ]),
+    final textos = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      label: '$titulo. $detalle.',
+      child: ExcludeSemantics(
+        child: AppCard(
+          padding: const EdgeInsets.all(16),
+          child: Row(children: [
+            gauge,
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Icon(icono, size: 22, color: AppColors.blue),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(titulo, style: textos.titleMedium)),
+                ]),
+                const SizedBox(height: 8),
+                estado,
+                const SizedBox(height: 8),
+                Text(detalle, style: textos.bodySmall),
+              ]),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -8,125 +8,166 @@ class SensorDetailScreen extends StatelessWidget {
   final Corral corral;
   const SensorDetailScreen({super.key, required this.corral});
 
+  static String _hace(int s) {
+    if (s < 60) return 'hace $s s';
+    if (s < 3600) return 'hace ${s ~/ 60} min';
+    if (s < 86400) return 'hace ${s ~/ 3600} h';
+    return 'hace ${s ~/ 86400} d';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final critico = corral.nivelHumedad == Nivel.critico;
+    final nivel = corral.nivelHumedad;
+    final textos = Theme.of(context).textTheme;
     final codigo = 'S-H-${corral.id.toString().padLeft(3, '0')}';
+    final ultima = corral.antiguedadSegundos != null ? _hace(corral.antiguedadSegundos!) : 'sin lectura real';
     return Scaffold(
-      appBar: AppBar(title: const Text('Sensor de Humedad', style: TextStyle(fontSize: 16))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Flexible(
-              child: Text('${corral.nombre} — ${corral.descripcion}',
-                  style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w600)),
-            ),
-            const Pill('Activo', bg: AppColors.greenSoft, fg: AppColors.green),
-          ]),
-          const SizedBox(height: 12),
-          AppCard(
-            borderColor: critico ? AppColors.red : AppColors.border,
-            borderWidth: critico ? 2 : 1,
+      body: Column(children: [
+        EncabezadoMarca(
+          padding: const EdgeInsets.fromLTRB(8, 8, 20, 20),
+          child: SafeArea(
+            bottom: false,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Humedad actual', style: TextStyle(fontSize: 13)),
-                if (critico) const Pill('ALERTA CRÍTICA', bg: AppColors.redSoft, fg: AppColors.red),
-              ]),
-              Text.rich(TextSpan(children: [
-                TextSpan(
-                    text: '${corral.humedad.toStringAsFixed(0)}%',
-                    style: TextStyle(fontSize: 56, fontWeight: FontWeight.w800, color: nivelColor(corral.nivelHumedad))),
-                TextSpan(
-                    text: ' HR',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: nivelColor(corral.nivelHumedad))),
-              ])),
-              const Row(children: [
-                Icon(Icons.schedule, size: 14, color: AppColors.textMuted),
-                SizedBox(width: 4),
-                Text('Última lectura: hace 3 seg', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-              ]),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Últimas 24 horas', style: TextStyle(fontWeight: FontWeight.w600)),
-                const Pill('Límites: 60% - 80%', bg: AppColors.orangeSoft, fg: Color(0xFF8A5A00)),
-              ]),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 180,
-                child: FutureBuilder<List<double>>(
-                  future: Repository.instance.getHumedad24h(corral.id),
-                  builder: (_, snap) {
-                    if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                    return CustomPaint(size: Size.infinite, painter: _ChartPainter(snap.data!));
-                  },
+              Row(children: [
+                IconButton(
+                  tooltip: 'Volver',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back, color: Colors.white, size: 26),
                 ),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: const Text('Sensor de humedad',
+                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+                  ),
+                ),
+                OnlineBadge(enLinea: corral.enVivo, sobreOscuro: true),
+              ]),
+              Padding(
+                padding: const EdgeInsets.only(left: 12, top: 4),
+                child: Text('${corral.nombre} · ${corral.descripcion}',
+                    style: const TextStyle(fontSize: 14, color: Color(0xFFD7EAD8))),
               ),
             ]),
           ),
-          const SizedBox(height: 12),
-          AppCard(
-            child: Column(children: [
-              Row(children: [
-                Expanded(child: _dato('ID del sensor', codigo)),
-                Expanded(child: _dato('Batería', '87%')),
-              ]),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: _dato('Señal de enlace', 'Fuerte')),
-                Expanded(child: _dato('Última conexión', '14:32')),
-              ]),
-            ]),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              AppCard(
+                acento: nivelColor(nivel),
+                padding: const EdgeInsets.all(16),
+                child: Row(children: [
+                  GaugeCircular(valor: corral.humedad, color: nivelColor(nivel), texto: '${corral.humedad.toStringAsFixed(0)}%', tamano: 104),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Humedad actual', style: textos.titleMedium),
+                      const SizedBox(height: 8),
+                      NivelPill(nivel),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        const Icon(Icons.schedule, size: 18, color: AppColors.textMuted),
+                        const SizedBox(width: 5),
+                        Flexible(child: Text('Última lectura: $ultima', style: textos.bodySmall)),
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              AppCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Últimas 24 horas', style: textos.titleMedium),
+                  const SizedBox(height: 4),
+                  const Wrap(spacing: 16, children: [
+                    Text('--- Atención: 60%', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.orangeDark)),
+                    Text('--- Peligro: 75%', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.red)),
+                  ]),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 190,
+                    child: FutureBuilder<List<double>>(
+                      future: Repository.instance.getHumedad24h(corral.id),
+                      builder: (_, snap) {
+                        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                        return Semantics(
+                          label: 'Gráfico de humedad de las últimas 24 horas. Valor más reciente: ${corral.humedad.toStringAsFixed(0)} por ciento.',
+                          child: ExcludeSemantics(child: CustomPaint(size: Size.infinite, painter: _ChartPainter(snap.data!))),
+                        );
+                      },
+                    ),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              AppCard(
+                child: Column(children: [
+                  Row(children: [
+                    Expanded(child: _dato(context, Icons.tag, 'ID del sensor', codigo)),
+                    Expanded(child: _dato(context, Icons.memory, 'Dispositivo', corral.dispositivo ?? 'No disponible')),
+                  ]),
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    Expanded(child: _dato(context, Icons.sensors, 'Estado de datos', corral.enVivo ? 'En vivo' : 'Sin datos recientes')),
+                    Expanded(child: _dato(context, Icons.schedule, 'Última lectura', ultima)),
+                  ]),
+                ]),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ]),
     );
   }
 
-  Widget _dato(String label, String valor) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-        Text(valor, style: const TextStyle(fontWeight: FontWeight.w600)),
+  Widget _dato(BuildContext context, IconData icono, String label, String valor) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icono, size: 20, color: AppColors.green),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            Text(valor, style: Theme.of(context).textTheme.titleMedium),
+          ]),
+        ),
       ]);
 }
 
-/// Gráfico de línea simple (eje Y 0–100 %) con líneas de límite en 60% y 80%.
+/// Gráfico de línea simple (eje Y 0-100 %) con líneas de límite en 60% y 75%.
 class _ChartPainter extends CustomPainter {
   final List<double> datos;
   _ChartPainter(this.datos);
 
   @override
   void paint(Canvas canvas, Size size) {
-    const left = 30.0, bottom = 18.0;
+    if (datos.isEmpty) return;
+    const left = 40.0, bottom = 22.0;
     final w = size.width - left;
     final h = size.height - bottom;
     double y(double v) => h - (v.clamp(0, 100) / 100) * h;
 
     final grid = Paint()
-      ..color = const Color(0xFFE6E6E6)
+      ..color = const Color(0xFFE6E2D6)
       ..strokeWidth = 1;
-    for (final v in [0, 20, 40, 60, 80, 100]) {
+    for (final v in [0, 25, 50, 75, 100]) {
       canvas.drawLine(Offset(left, y(v.toDouble())), Offset(size.width, y(v.toDouble())), grid);
-      _text(canvas, '$v%', Offset(0, y(v.toDouble()) - 6), 9, AppColors.textMuted);
+      _text(canvas, '$v%', Offset(0, y(v.toDouble()) - 7), 12, AppColors.textMuted);
     }
 
-    // Límites punteados
-    _dashed(canvas, Offset(left, y(80)), Offset(size.width, y(80)), AppColors.red);
-    _dashed(canvas, Offset(left, y(60)), Offset(size.width, y(60)), AppColors.orange);
+    _dashed(canvas, Offset(left, y(75)), Offset(size.width, y(75)), AppColors.red);
+    _dashed(canvas, Offset(left, y(60)), Offset(size.width, y(60)), AppColors.orangeDark);
 
-    // Etiquetas de horas
-    const horas = ['00:00', '06:00', '12:00', '18:00', '24:00'];
+    const horas = ['00h', '06h', '12h', '18h', '24h'];
     for (var i = 0; i < horas.length; i++) {
-      _text(canvas, horas[i], Offset(left + w * i / 4 - 12, h + 4), 9, AppColors.textMuted);
+      _text(canvas, horas[i], Offset(left + w * i / 4 - 12, h + 4), 12, AppColors.textMuted);
     }
 
-    // Línea de datos
     final path = Path();
     for (var i = 0; i < datos.length; i++) {
-      final p = Offset(left + w * i / (datos.length - 1), y(datos[i]));
+      final dx = datos.length == 1 ? left : left + w * i / (datos.length - 1);
+      final p = Offset(dx, y(datos[i]));
       i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
     }
     canvas.drawPath(
@@ -134,17 +175,19 @@ class _ChartPainter extends CustomPainter {
       Paint()
         ..color = AppColors.green
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2,
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 3.5,
     );
-    canvas.drawCircle(Offset(size.width, y(datos.last)), 4, Paint()..color = AppColors.red);
+    canvas.drawCircle(Offset(size.width, y(datos.last)), 6, Paint()..color = AppColors.red);
   }
 
   void _dashed(Canvas c, Offset a, Offset b, Color color) {
     final p = Paint()
       ..color = color
-      ..strokeWidth = 1.2;
-    for (double x = a.dx; x < b.dx; x += 8) {
-      c.drawLine(Offset(x, a.dy), Offset((x + 4).clamp(a.dx, b.dx), a.dy), p);
+      ..strokeWidth = 2;
+    for (double x = a.dx; x < b.dx; x += 12) {
+      c.drawLine(Offset(x, a.dy), Offset((x + 6).clamp(a.dx, b.dx), a.dy), p);
     }
   }
 

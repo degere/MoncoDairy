@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../core/indices.dart';
 import '../core/theme.dart';
@@ -97,15 +98,16 @@ class _ReportesScreenState extends State<ReportesScreen> {
   Widget build(BuildContext context) {
     final d = _disp;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Reportes ambientales', style: TextStyle(fontSize: 16)),
-        actions: [
-          if (_reporte != null)
-            IconButton(tooltip: 'Copiar CSV', icon: const Icon(Icons.copy_all), onPressed: _copiarCsv),
-          IconButton(tooltip: 'Actualizar', icon: const Icon(Icons.refresh), onPressed: _cargando ? null : _cargarDisponibles),
-        ],
-      ),
-      body: RefreshIndicator(
+      body: Column(children: [
+        EncabezadoSub(
+          'Reportes ambientales',
+          subtitulo: 'Cómo estuvo el ambiente de los corrales',
+          acciones: [
+            if (_reporte != null) AccionEncabezado(icono: FontAwesomeIcons.copy, tooltip: 'Copiar CSV', onPressed: _copiarCsv),
+            AccionEncabezado(icono: FontAwesomeIcons.arrowsRotate, tooltip: 'Actualizar', onPressed: _cargando ? null : _cargarDisponibles),
+          ],
+        ),
+        Expanded(child: RefreshIndicator(
         onRefresh: _cargarDisponibles,
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -127,7 +129,8 @@ class _ReportesScreenState extends State<ReportesScreen> {
             if (_reporte != null) ..._contenidoReporte(_reporte!),
           ],
         ),
-      ),
+      )),
+      ]),
     );
   }
 
@@ -204,7 +207,7 @@ class _ReportesScreenState extends State<ReportesScreen> {
       const SizedBox(height: 12),
       AppCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${r['nombre']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.green)),
+          Text('${r['nombre']}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.green)),
           Text('${_fecha(desde)} a ${_fecha(hasta)} · Corral(es) $corrales',
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const SizedBox(height: 8),
@@ -228,7 +231,7 @@ class _ReportesScreenState extends State<ReportesScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Icon(Icons.warning_amber_rounded, size: 18, color: colorNivel(_nivel(h['nivel'] as String))),
+                  FaIcon(FontAwesomeIcons.triangleExclamation, size: 16, color: colorNivel(_nivel(h['nivel'] as String))),
                   const SizedBox(width: 6),
                   Expanded(child: Text('${h['texto']}', style: const TextStyle(fontSize: 13))),
                 ]),
@@ -294,8 +297,7 @@ class _ReportesScreenState extends State<ReportesScreen> {
 
   static Widget _titulo(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: Text(t.toUpperCase(),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMuted)),
+        child: Text(t, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.text)),
       );
 
   static String _fecha(DateTime t) {

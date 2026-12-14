@@ -96,7 +96,7 @@ class SensorDetailScreen extends StatelessWidget {
                                 color: nivelColor(corral.nivelHumedad))),
                       ])),
                       Row(children: [
-                        const Icon(Icons.schedule,
+                        const FaIcon(FontAwesomeIcons.clock,
                             size: 14, color: AppColors.textMuted),
                         const SizedBox(width: 4),
                         Text(

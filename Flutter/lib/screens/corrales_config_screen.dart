@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../core/indices.dart';
 import '../core/theme.dart';
@@ -64,39 +65,45 @@ class _CorralesConfigScreenState extends State<CorralesConfigScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Corrales: edad de los terneros', style: TextStyle(fontSize: 16))),
-      body: FutureBuilder<List<Corral>>(
-        future: _carga,
-        builder: (_, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-          final corrales = snap.data!;
-          if (corrales.isEmpty) {
-            return const Center(child: Text('Todavía no hay corrales con sensores.'));
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: corrales.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, i) {
-              final c = corrales[i];
-              final tci = temperaturaCriticaInferior(c.edadDias);
-              return AppCard(
-                onTap: () => _editar(c),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(c.nombre, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      Text('${c.edadDias} días · confort desde ${tci.toStringAsFixed(0)} °C',
-                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+      body: Column(children: [
+        const EncabezadoSub('Edad de los terneros', subtitulo: 'Define la zona de confort térmico de cada corral'),
+        Expanded(
+          child: FutureBuilder<List<Corral>>(
+            future: _carga,
+            builder: (_, snap) {
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              final corrales = snap.data!;
+              if (corrales.isEmpty) {
+                return const Center(child: Text('Todavía no hay corrales con sensores.'));
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.all(16),
+                itemCount: corrales.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (_, i) {
+                  final c = corrales[i];
+                  final tci = temperaturaCriticaInferior(c.edadDias);
+                  return AppCard(
+                    onTap: () => _editar(c),
+                    child: Row(children: [
+                      const IconoCuadro(FontAwesomeIcons.cow, color: AppColors.skyDeep),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(c.nombre, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+                          Text('${c.edadDias} días · confort desde ${tci.toStringAsFixed(0)} °C',
+                              style: const TextStyle(fontSize: 13.5, color: AppColors.textMuted)),
+                        ]),
+                      ),
+                      const FaIcon(FontAwesomeIcons.penToSquare, size: 18, color: AppColors.green),
                     ]),
-                  ),
-                  const Icon(Icons.edit, size: 18, color: AppColors.green),
-                ]),
+                  );
+                },
               );
             },
-          );
-        },
-      ),
+          ),
+        ),
+      ]),
     );
   }
 }

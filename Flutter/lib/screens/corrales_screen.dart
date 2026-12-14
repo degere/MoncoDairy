@@ -93,12 +93,17 @@ class _CorralesScreenState extends State<CorralesScreen> {
     if (corrales.isEmpty) {
       return const Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Todavía no hay corrales con sensores reportando.\n'
-            'Cuando un nodo envíe su primera lectura, el corral aparecerá aquí.',
-            textAlign: TextAlign.center,
-          ),
+          padding: EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            IconoCuadro(FontAwesomeIcons.seedling, tamano: 72),
+            SizedBox(height: 18),
+            Text('Todavía no hay corrales reportando',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.text)),
+            SizedBox(height: 8),
+            Text('Cuando un nodo envíe su primera lectura, el corral aparecerá aquí.',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: AppColors.textMuted)),
+          ]),
         ),
       );
     }

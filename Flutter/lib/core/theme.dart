@@ -90,8 +90,26 @@ ThemeData buildTheme() {
       labelStyle: TextStyle(fontSize: 16, color: AppColors.textMuted),
       contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 18),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: AppColors.bg,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      titleTextStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.text),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.green,
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: AppColors.greenDeep,
+      contentTextStyle: const TextStyle(fontSize: 15, color: Colors.white),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
     chipTheme: const ChipThemeData(
-      labelStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      labelStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text),
       padding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
     ),
   );

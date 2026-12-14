@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../core/indices.dart';
 import '../core/theme.dart';
@@ -48,7 +49,7 @@ class ConexionBadge extends StatelessWidget {
           Conexion.desconocida => ('Conectando…', AppColors.textMuted),
         };
         return Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.circle, size: 8, color: color),
+          FaIcon(FontAwesomeIcons.solidCircle, size: 9, color: color),
           const SizedBox(width: 6),
           Text(texto,
               style: TextStyle(
@@ -83,11 +84,11 @@ class BannerSincronizacion extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(children: [
-                const Icon(Icons.cloud_off, size: 18, color: AppColors.orange),
+                const FaIcon(FontAwesomeIcons.plugCircleXmark, size: 16, color: AppColors.orange),
                 const SizedBox(width: 8),
                 Expanded(
                     child: Text(texto, style: const TextStyle(fontSize: 12))),
-                const Icon(Icons.refresh, size: 18, color: AppColors.orange),
+                const FaIcon(FontAwesomeIcons.arrowsRotate, size: 15, color: AppColors.orange),
               ]),
             ),
           ),
@@ -119,7 +120,7 @@ class BannerAlertas extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(children: [
-                Icon(Icons.warning_amber_rounded, size: 20, color: color),
+                FaIcon(FontAwesomeIcons.triangleExclamation, size: 17, color: color),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text('${textoNivel(peor.nivel)}: ${peor.titulo}$extra',
@@ -130,7 +131,7 @@ class BannerAlertas extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           color: color)),
                 ),
-                Icon(Icons.chevron_right, color: color),
+                FaIcon(FontAwesomeIcons.chevronRight, size: 14, color: color),
               ]),
             ),
           ),
@@ -151,8 +152,8 @@ class PanelIndices extends StatelessWidget {
     final pendientes = corral.pendientes;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        const Text('ÍNDICES DE SALUD DEL TERNERO',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const Text('Índices de salud del ternero',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         const Spacer(),
         if (!corral.enVivo)
           const Pill('Simulado',
@@ -163,7 +164,7 @@ class PanelIndices extends StatelessWidget {
         for (final clave in corral.mediciones.keys)
           Chip(
             visualDensity: VisualDensity.compact,
-            avatar: const Icon(Icons.sensors, size: 16),
+            avatar: const FaIcon(FontAwesomeIcons.towerBroadcast, size: 13),
             label: Text(
               '${variablesSensor[clave]?.nombre ?? clave}: '
               '${fmtValor(corral.mediciones[clave], ' ${variablesSensor[clave]?.unidad ?? ''}', decimales: 1)}',
@@ -185,8 +186,8 @@ class PanelIndices extends StatelessWidget {
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            leading: const Icon(Icons.check_circle_outline,
-                size: 18, color: AppColors.green),
+            leading: const FaIcon(FontAwesomeIcons.circleCheck,
+                size: 16, color: AppColors.green),
             title: Text(
                 '${indices.where((i) => i.nivel == NivelIndice.optimo).length} índices en estado óptimo',
                 style: const TextStyle(fontSize: 12, color: AppColors.green)),
@@ -211,7 +212,7 @@ class PanelIndices extends StatelessWidget {
                 ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.add_circle_outline, size: 18),
+                  leading: const FaIcon(FontAwesomeIcons.circlePlus, size: 15),
                   title: Text(p.nombre, style: const TextStyle(fontSize: 12)),
                   subtitle: Text(
                       'Falta: ${p.faltan.map((v) => variablesSensor[v]?.nombre ?? v).join(', ')}',

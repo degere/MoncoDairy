@@ -2,114 +2,47 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "nodos_autorizados": {
+      ".read": false,
+      ".write": false
+    },
     "telemetria": {
-      ".read": "auth != null",
-      ".indexOn": ["timestamp", "dispositivo"],
+      ".read": false,
+      ".indexOn": ["recibido_ms", "timestamp", "dispositivo"],
       "$registro_id": {
-        ".write": "auth != null || (!data.exists() && newData.exists())",
-        ".validate": "newData.hasChildren(['dispositivo', 'lecturas_crudas'])",
+        ".write": "auth != null && root.child('nodos_autorizados').child(auth.uid).exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['dispositivo', 'corral_id', 'recibido_ms'])",
         "dispositivo": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 64"
+          ".validate": "newData.isString() && newData.val() === root.child('nodos_autorizados').child(auth.uid).child('node_id').val()"
         },
-        "fecha_local": {
-          ".validate": "newData.isString() && newData.val().length <= 40"
+        "corral_id": {
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100"
         },
         "timestamp": {
           ".validate": "newData.isString() && newData.val().length <= 40"
         },
-        "corral_id": {
-          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100"
+        "timestamp_s": {
+          ".validate": "newData.isNumber()"
         },
-        "lecturas_crudas": {
-          ".validate": "newData.hasChildren(['temperatura_celsius', 'humedad_ambiente_pct'])",
-          "temperatura_celsius": {
-            ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 70"
-          },
-          "humedad_ambiente_pct": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
-          },
-          "$other": {
-            ".validate": false
+        "recibido_ms": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        },
+        "mediciones": {
+          "$variable": {
+            ".validate": "newData.isNumber() && newData.val() >= -100 && newData.val() <= 20000 && $variable.matches(/^(temperatura_c|humedad_pct|luz_pct|ruido_db|nh3_ppm|co2_ppm|viento_ms|humedad_cama_pct|temperatura_cama_c)$/)"
           }
         },
-        "$other": {
-          ".validate": false
-        }
-      }
-    },
-    "alertas": {
-      ".read": "auth != null",
-      ".indexOn": ["fecha_hora", "nivel", "estado_lectura"],
-      "$alerta_id": {
-        ".write": "auth != null",
-        ".validate": "newData.hasChildren(['tipo_alerta', 'nivel', 'mensaje', 'fecha_hora', 'estado_lectura'])",
-        "sensor_id": {
-          ".validate": "newData.isNumber() || (newData.isString() && newData.val().length <= 64)"
+        "meta": {
+          "estado": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "sector": { ".validate": "newData.isString() && newData.val().length <= 64" },
+          "mac": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "rssi": { ".validate": "newData.isNumber()" },
+          "retrasado": { ".validate": "newData.isBoolean()" },
+          "hora_estimada": { ".validate": "newData.isBoolean()" },
+          "hora_desconocida": { ".validate": "newData.isBoolean()" },
+          "$otro": { ".validate": false }
         },
-        "dispositivo": {
-          ".validate": "newData.isString() && newData.val().length <= 64"
-        },
-        "corral_id": {
-          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100"
-        },
-        "tipo_alerta": {
-          ".validate": "newData.isString() && (newData.val() == 'ESTRES_FRIO_TERNERO' || newData.val() == 'ESTRES_CALOR_TERNERO' || newData.val() == 'CAMAS_CALIENTES_HUMEDAD')"
-        },
-        "nivel": {
-          ".validate": "newData.isString() && (newData.val() == 'ROJO' || newData.val() == 'AMARILLO' || newData.val() == 'VERDE')"
-        },
-        "mensaje": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 500"
-        },
-        "fecha_hora": {
-          ".validate": "newData.isString() && newData.val().length <= 40"
-        },
-        "estado_lectura": {
-          ".validate": "newData.isString() && (newData.val() == 'PENDIENTE' || newData.val() == 'LEIDA' || newData.val() == 'RESUELTA')"
-        },
-        "valor": {
-          ".validate": "newData.isNumber() && newData.val() >= -50 && newData.val() <= 150"
-        },
-        "unidad": {
-          ".validate": "newData.isString() && newData.val().length <= 10"
-        },
-        "$other": {
-          ".validate": false
-        }
-      }
-    },
-    "corrales": {
-      ".read": "auth != null",
-      "$corral_id": {
-        ".write": "auth != null",
-        ".validate": "newData.hasChildren(['id', 'nombre', 'humedad', 'temperatura'])",
-        "id": {
-          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100"
-        },
-        "nombre": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
-        },
-        "descripcion": {
-          ".validate": "newData.isString() && newData.val().length <= 250"
-        },
-        "humedad": {
-          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
-        },
-        "temperatura": {
-          ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 70"
-        },
-        "enVivo": {
-          ".validate": "newData.isBoolean()"
-        },
-        "dispositivo": {
-          ".validate": "newData.isString() && newData.val().length <= 64"
-        },
-        "actualizado_en": {
-          ".validate": "newData.isString() && newData.val().length <= 40"
-        },
-        "$other": {
-          ".validate": false
-        }
+        "$otro": { ".validate": false }
       }
     }
   }

@@ -1,11 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../core/auth_service.dart';
+import '../core/indices.dart';
 import '../core/theme.dart';
-import '../data/api_repository.dart';
 import '../data/repository.dart';
+import '../data/sync_service.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
+import '../widgets/salud_widgets.dart';
 import 'corral_detail_screen.dart';
+
+/// Estado único del corral: el peor entre los índices de salud y la humedad.
+NivelIndice estadoCorral(Corral c) {
+  final deHumedad = switch (c.nivelHumedad) {
+    Nivel.critico => NivelIndice.riesgo,
+    Nivel.alerta => NivelIndice.atencion,
+    Nivel.ok => NivelIndice.optimo,
+  };
+  final deIndices = nivelMaximo(c.indices);
+  return deIndices.index >= deHumedad.index ? deIndices : deHumedad;
+}
+
+/// Los 4 niveles de los índices en los 3 colores de las tarjetas (Riesgo y Peligro van en rojo).
+Nivel nivelTarjeta(NivelIndice n) => switch (n) {
+      NivelIndice.optimo => Nivel.ok,
+      NivelIndice.atencion => Nivel.alerta,
+      _ => Nivel.critico,
+    };
 
 class CorralesScreen extends StatefulWidget {
   final String usuario;
@@ -16,39 +37,85 @@ class CorralesScreen extends StatefulWidget {
 }
 
 class _CorralesScreenState extends State<CorralesScreen> {
-  // El stream se crea una sola vez: crearlo en build() reabriria la suscripcion en cada rebuild.
-  late Stream<List<Corral>> _corrales = Repository.instance.watchCorrales();
+  // La lectura local se crea una vez por versión de datos (no en cada build: eso
+  // reiniciaba la carga sin fin cuando algo redibujaba la pantalla).
+  int _version = -1;
+  Future<List<Corral>>? _futuro;
 
-  void _reintentar() => setState(() => _corrales = Repository.instance.watchCorrales());
+  Future<List<Corral>> _corrales(int version) {
+    if (version != _version || _futuro == null) {
+      _version = version;
+      _futuro = Repository.instance.getCorrales();
+    }
+    return _futuro!;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Corral>>(
-      stream: _corrales,
-      builder: (context, snap) {
-        final corrales = snap.data;
-        // La insignia refleja la conexión real: hay lecturas en vivo y no hay error.
-        final enLinea = !snap.hasError && (corrales?.any((c) => c.enVivo) ?? false);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _Encabezado(usuario: widget.usuario, corrales: corrales, enLinea: enLinea),
-            Expanded(child: _cuerpo(context, snap)),
-          ],
-        );
-      },
+    return ValueListenableBuilder<int>(
+      valueListenable: SyncService.instance.datosVersion,
+      builder: (_, version, __) => FutureBuilder<List<Corral>>(
+        future: _corrales(version),
+        builder: (context, snap) {
+          // RBAC: el corral de partos solo con ver_maternidad.
+          final auth = AuthService.instance;
+          final corrales = snap.data == null
+              ? null
+              : [
+                  for (final c in snap.data!)
+                    if (!c.esMaternidad || auth.puede('ver_maternidad')) c,
+                ];
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _Encabezado(usuario: widget.usuario, corrales: corrales),
+            Expanded(child: _cuerpo(snap, corrales)),
+          ]);
+        },
+      ),
     );
   }
 
-  Widget _cuerpo(BuildContext context, AsyncSnapshot<List<Corral>> snap) {
-    if (snap.hasError) return _ErrorConexion(error: snap.error!, onReintentar: _reintentar);
-    if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-    final corrales = snap.data!;
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-      itemCount: corrales.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 14),
-      itemBuilder: (_, i) => _CorralCard(corral: corrales[i]),
+  Widget _cuerpo(AsyncSnapshot<List<Corral>> snap, List<Corral>? corrales) {
+    if (snap.hasError) {
+      debugPrint('[CORRALES] ${snap.error}\n${snap.stackTrace}');
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const FaIcon(FontAwesomeIcons.plugCircleXmark, size: 56, color: AppColors.textMuted),
+            const SizedBox(height: 12),
+            Text('No se pudieron leer los corrales guardados:\n${snap.error}',
+                textAlign: TextAlign.center, style: const TextStyle(color: AppColors.red)),
+          ]),
+        ),
+      );
+    }
+    if (corrales == null) return const Center(child: CircularProgressIndicator());
+    if (corrales.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            IconoCuadro(FontAwesomeIcons.seedling, tamano: 72),
+            SizedBox(height: 18),
+            Text('Todavía no hay corrales reportando',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.text)),
+            SizedBox(height: 8),
+            Text('Cuando un nodo envíe su primera lectura, el corral aparecerá aquí.',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: AppColors.textMuted)),
+          ]),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: SyncService.instance.sincronizarAhora,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+        itemCount: corrales.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 14),
+        itemBuilder: (_, i) => _CorralCard(corral: corrales[i]),
+      ),
     );
   }
 }
@@ -56,47 +123,60 @@ class _CorralesScreenState extends State<CorralesScreen> {
 class _Encabezado extends StatelessWidget {
   final String usuario;
   final List<Corral>? corrales;
-  final bool enLinea;
-  const _Encabezado({required this.usuario, required this.corrales, required this.enLinea});
+  const _Encabezado({required this.usuario, required this.corrales});
 
   @override
   Widget build(BuildContext context) {
     final lista = corrales ?? const <Corral>[];
-    int cuenta(Nivel n) => lista.where((c) => c.nivelHumedad == n).length;
+    int cuenta(Nivel n) => lista.where((c) => nivelTarjeta(estadoCorral(c)) == n).length;
     final nombre = usuario.contains('@') ? usuario.split('@').first : usuario;
     return EncabezadoMarca(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
-      child: SafeArea(
-        bottom: false,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              Text('Hola, $nombre', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xE6FFFFFF))),
-              OnlineBadge(enLinea: enLinea),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Semantics(
-            header: true,
-            child: const Text('Estado de tus corrales',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
-          ),
-          if (corrales != null) ...[
-            const SizedBox(height: 16),
-            Row(children: [
-              Expanded(child: _Resumen(cuenta(Nivel.ok), 'Normales', Nivel.ok)),
-              const SizedBox(width: 10),
-              Expanded(child: _Resumen(cuenta(Nivel.alerta), 'Atención', Nivel.alerta)),
-              const SizedBox(width: 10),
-              Expanded(child: _Resumen(cuenta(Nivel.critico), 'Peligro', Nivel.critico)),
-            ]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            ValueListenableBuilder<SesionUsuario?>(
+              valueListenable: AuthService.instance.sesion,
+              builder: (_, s, __) => Text(
+                s == null ? 'Hola, $nombre' : 'Hola, $nombre · ${s.rolLegible}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xE6FFFFFF)),
+              ),
+            ),
+            // Conexión real con Django (no un texto fijo).
+            ValueListenableBuilder<EstadoSync>(
+              valueListenable: SyncService.instance.estado,
+              builder: (_, e, __) => OnlineBadge(
+                enLinea: e.conexion == Conexion.enLinea,
+                texto: switch (e.conexion) {
+                  Conexion.enLinea => e.sincronizando ? 'Sincronizando' : 'En línea',
+                  Conexion.sinConexion => 'Sin conexión',
+                  Conexion.desconocida => 'Conectando…',
+                },
+              ),
+            ),
           ],
-        ]),
-      ),
+        ),
+        const SizedBox(height: 6),
+        Semantics(
+          header: true,
+          child: const Text('Estado de tus corrales',
+              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
+        ),
+        if (corrales != null && corrales!.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(child: _Resumen(cuenta(Nivel.ok), 'Normales', Nivel.ok)),
+            const SizedBox(width: 10),
+            Expanded(child: _Resumen(cuenta(Nivel.alerta), 'Atención', Nivel.alerta)),
+            const SizedBox(width: 10),
+            Expanded(child: _Resumen(cuenta(Nivel.critico), 'Riesgo', Nivel.critico)),
+          ]),
+        ],
+      ]),
     );
   }
 }
@@ -129,12 +209,14 @@ class _Resumen extends StatelessWidget {
                 child: FaIcon(nivelIcono(nivel), size: 14, color: nivelTexto(nivel)),
               ),
               const SizedBox(width: 8),
-              Text('$cantidad', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.text, height: 1.1)),
+              Text('$cantidad',
+                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: AppColors.text, height: 1.1)),
             ]),
             const SizedBox(height: 2),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(etiqueta, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+              child: Text(etiqueta,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
             ),
           ]),
         ),
@@ -143,50 +225,26 @@ class _Resumen extends StatelessWidget {
   }
 }
 
-class _ErrorConexion extends StatelessWidget {
-  final Object error;
-  final VoidCallback onReintentar;
-  const _ErrorConexion({required this.error, required this.onReintentar});
-
-  @override
-  Widget build(BuildContext context) {
-    final e = error;
-    final mensaje = e is ApiException ? e.mensaje : 'No se pudo conectar con los sensores.';
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const FaIcon(FontAwesomeIcons.plugCircleXmark, size: 56, color: AppColors.textMuted),
-            const SizedBox(height: 12),
-            Text(mensaje, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(onPressed: onReintentar, icon: const FaIcon(FontAwesomeIcons.arrowsRotate), label: const Text('Reintentar')),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Tarjeta sólida de color según el estado del corral (verde pasto / amarillo sol / rojo tierra),
-/// con un círculo decorativo al fondo, como en las tarjetas de la referencia.
+/// Tarjeta sólida de color según el estado del corral (verde pasto / amarillo sol / rojo tierra).
 class _CorralCard extends StatelessWidget {
   final Corral corral;
   const _CorralCard({required this.corral});
 
   @override
   Widget build(BuildContext context) {
-    final nivel = corral.nivelHumedad;
+    final estado = estadoCorral(corral);
+    final nivel = nivelTarjeta(estado);
     final fondo = nivelCardColor(nivel);
     final sobre = nivelCardTexto(nivel);
-    final estadoDatos = corral.enVivo ? 'En vivo' : (corral.antiguedadSegundos != null ? 'Sin datos recientes' : 'Datos simulados');
+    final estadoDatos = corral.enVivo ? 'En vivo · ${haceCuanto(corral.actualizado)}' : 'Datos simulados';
+    final temp = corral.temperatura;
+    final hum = corral.humedad;
     const radio = BorderRadius.all(Radius.circular(26));
     return Semantics(
       button: true,
-      label: '${corral.nombre}. Humedad ${corral.humedad.toStringAsFixed(0)} por ciento, ${nivelEtiqueta(nivel)}. '
-          'Temperatura ${corral.temperatura.toStringAsFixed(1)} grados. $estadoDatos. Toca para ver el detalle.',
+      label: '${corral.nombre}. ${textoNivel(estado)}. '
+          'Temperatura ${temp == null ? 'sin dato' : '${temp.toStringAsFixed(1)} grados'}. '
+          'Humedad ${hum == null ? 'sin dato' : '${hum.toStringAsFixed(0)} por ciento'}. $estadoDatos. Toca para ver el detalle.',
       child: ExcludeSemantics(
         child: Container(
           decoration: BoxDecoration(
@@ -223,29 +281,48 @@ class _CorralCard extends StatelessWidget {
                   child: Row(children: [
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(corral.nombre, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: sobre)),
+                        Row(children: [
+                          Flexible(
+                            child: Text(corral.nombre,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: sobre)),
+                          ),
+                          if (corral.enVivo) ...[
+                            const SizedBox(width: 6),
+                            FaIcon(FontAwesomeIcons.towerBroadcast, size: 14, color: sobre),
+                          ],
+                        ]),
                         const SizedBox(height: 2),
-                        Text('${corral.temperatura.toStringAsFixed(1)}°C', style: kEstiloCifra.copyWith(color: sobre, fontSize: 38)),
+                        Text(temp == null ? '—' : '${temp.toStringAsFixed(1)}°C',
+                            style: kEstiloCifra.copyWith(color: sobre, fontSize: 38)),
                         const SizedBox(height: 8),
                         Row(children: [
-                          Flexible(child: Pill(nivelEtiqueta(nivel), bg: Colors.white, fg: nivelTexto(nivel), icon: nivelIcono(nivel))),
+                          Flexible(
+                            child: Pill(textoNivel(estado), bg: Colors.white, fg: nivelTexto(nivel), icon: nivelIcono(nivel)),
+                          ),
                           const SizedBox(width: 8),
-                          Flexible(child: Text(estadoDatos, style: TextStyle(fontSize: 13.5, color: sobre.withValues(alpha: 0.9)))),
+                          Flexible(
+                            child: Text(estadoDatos,
+                                maxLines: 2,
+                                style: TextStyle(fontSize: 13.5, color: sobre.withValues(alpha: 0.9))),
+                          ),
                         ]),
                       ]),
                     ),
                     const SizedBox(width: 12),
                     Column(mainAxisSize: MainAxisSize.min, children: [
                       GaugeCircular(
-                        valor: corral.humedad,
+                        valor: hum ?? 0,
                         color: sobre,
                         trackColor: sobre.withValues(alpha: 0.25),
                         textColor: sobre,
-                        texto: '${corral.humedad.toStringAsFixed(0)}%',
+                        texto: hum == null ? '—' : '${hum.toStringAsFixed(0)}%',
                         tamano: 80,
                       ),
                       const SizedBox(height: 4),
-                      Text('Humedad', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: sobre.withValues(alpha: 0.9))),
+                      Text('Humedad',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: sobre.withValues(alpha: 0.9))),
                     ]),
                   ]),
                 ),

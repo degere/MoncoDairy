@@ -46,3 +46,13 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Configuración local (IP del PC, client ID de Google)
+config/dev.json
+
+# Configuración de Firebase del proyecto (se descarga desde la consola; ver README)
+android/app/google-services.json
+# Llave de publicación de la app (NO subir; respaldar aparte)
+android/key.properties
+android/*.jks
+android/*.keystore

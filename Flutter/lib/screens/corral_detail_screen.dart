@@ -1,50 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import '../core/auth_service.dart';
 import '../core/theme.dart';
-import '../data/repository.dart';
+import '../data/sync_service.dart';
 import '../models/models.dart';
 import '../widgets/common.dart';
+import '../widgets/salud_widgets.dart';
 import 'sensor_detail_screen.dart';
 
-class CorralDetailScreen extends StatefulWidget {
+class CorralDetailScreen extends StatelessWidget {
   final Corral corral;
   const CorralDetailScreen({super.key, required this.corral});
 
   @override
-  State<CorralDetailScreen> createState() => _CorralDetailScreenState();
-}
-
-class _CorralDetailScreenState extends State<CorralDetailScreen> {
-  // Una sola suscripcion durante la vida de la pantalla.
-  late final Stream<Corral> _stream = Repository.instance.watchCorral(widget.corral);
-
-  @override
   Widget build(BuildContext context) {
-    return StreamBuilder<Corral>(
-      stream: _stream,
-      initialData: widget.corral,
-      builder: (context, snap) => _contenido(context, snap.data ?? widget.corral, snap.hasError),
-    );
-  }
-
-  static String _hace(int s) {
-    if (s < 60) return '$s s';
-    if (s < 3600) return '${s ~/ 60} min';
-    if (s < 86400) return '${s ~/ 3600} h';
-    return '${s ~/ 86400} d';
-  }
-
-  Widget _contenido(BuildContext context, Corral corral, bool error) {
     final nivel = corral.nivelHumedad;
     final critico = nivel == Nivel.critico;
+    final humedad = corral.humedad;
+    final temperatura = corral.temperatura;
     final textos = Theme.of(context).textTheme;
-    final estadoDatos = error
-        ? 'Sin conexión: se muestra el último dato recibido'
-        : corral.enVivo
-            ? 'En tiempo real · ${corral.dispositivo ?? 'sensor'}'
-            : corral.antiguedadSegundos != null
-                ? 'Sin datos recientes · última lectura hace ${_hace(corral.antiguedadSegundos!)}'
-                : 'Datos simulados';
+    final estadoDatos = corral.enVivo
+        ? 'Sensor en vivo · actualizado ${haceCuanto(corral.actualizado)}'
+        : 'Datos simulados (sin sensor)';
+    final veIndices = AuthService.instance.puede('ver_indices');
     return Scaffold(
       body: Column(children: [
         EncabezadoMarca(
@@ -61,10 +39,19 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(corral.nombre, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white)),
+                    child: Text(corral.nombre,
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white)),
                   ),
                 ),
-                OnlineBadge(enLinea: corral.enVivo && !error, sobreOscuro: true),
+                ValueListenableBuilder<EstadoSync>(
+                  valueListenable: SyncService.instance.estado,
+                  builder: (_, e, __) => OnlineBadge(
+                    enLinea: e.conexion == Conexion.enLinea && corral.enVivo,
+                    texto: corral.enVivo
+                        ? (e.conexion == Conexion.enLinea ? 'En vivo' : 'Sin conexión')
+                        : 'Simulado',
+                  ),
+                ),
               ]),
               Padding(
                 padding: const EdgeInsets.only(left: 12, top: 4),
@@ -78,7 +65,7 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (critico) ...[
+              if (critico && humedad != null) ...[
                 AppCard(
                   color: AppColors.redSoft,
                   borderColor: AppColors.red,
@@ -88,11 +75,12 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                       FaIcon(FontAwesomeIcons.circleExclamation, color: AppColors.red, size: 26),
                       SizedBox(width: 8),
                       Expanded(
-                          child: Text('Humedad muy alta',
-                              style: TextStyle(color: AppColors.red, fontSize: 19, fontWeight: FontWeight.w800))),
+                        child: Text('Humedad muy alta',
+                            style: TextStyle(color: AppColors.red, fontSize: 19, fontWeight: FontWeight.w800)),
+                      ),
                     ]),
                     const SizedBox(height: 6),
-                    Text('La humedad está en ${corral.humedad.toStringAsFixed(0)}% (máximo seguro: 60%).', style: textos.bodyMedium),
+                    Text('La humedad está en ${humedad.toStringAsFixed(0)}% (máximo seguro: 60%).', style: textos.bodyMedium),
                     const SizedBox(height: 6),
                     Text('Qué hacer: revisa la cama y cambia la paja si está húmeda.',
                         style: textos.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -100,36 +88,45 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                 ),
                 const SizedBox(height: 14),
               ],
-              _MedidaCard(
-                icono: FontAwesomeIcons.droplet,
-                titulo: 'Humedad de la paja',
-                fondo: nivelCardColor(nivel),
-                sobre: nivelCardTexto(nivel),
-                estado: Pill(nivelEtiqueta(nivel), bg: Colors.white, fg: nivelTexto(nivel), icon: nivelIcono(nivel)),
-                valor: corral.humedad,
-                texto: '${corral.humedad.toStringAsFixed(0)}%',
-                detalle: 'Normal hasta 60%',
-              ),
-              const SizedBox(height: 14),
-              _MedidaCard(
-                icono: FontAwesomeIcons.temperatureHalf,
-                titulo: 'Temperatura',
-                fondo: AppColors.skyDeep,
-                sobre: Colors.white,
-                estado: corral.temperaturaBaja
-                    ? const Pill('Baja', bg: Colors.white, fg: AppColors.blue, icon: FontAwesomeIcons.arrowDown)
-                    : const Pill('Normal', bg: Colors.white, fg: AppColors.green, icon: FontAwesomeIcons.circleCheck),
-                valor: (corral.temperatura / 30 * 100),
-                texto: '${corral.temperatura.toStringAsFixed(0)}°',
-                detalle: 'Rango óptimo: 12 a 18 °C',
-              ),
-              const SizedBox(height: 18),
-              ElevatedButton.icon(
-                icon: const FaIcon(FontAwesomeIcons.chartLine, size: 22),
-                label: const Text('Ver detalle del sensor'),
-                onPressed: () =>
-                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => SensorDetailScreen(corral: corral))),
-              ),
+              if (humedad != null) ...[
+                _MedidaCard(
+                  icono: FontAwesomeIcons.droplet,
+                  titulo: 'Humedad',
+                  fondo: nivelCardColor(nivel),
+                  sobre: nivelCardTexto(nivel),
+                  estado: Pill(nivelEtiqueta(nivel), bg: Colors.white, fg: nivelTexto(nivel), icon: nivelIcono(nivel)),
+                  valor: humedad,
+                  texto: '${humedad.toStringAsFixed(0)}%',
+                  detalle: 'Normal hasta 60%',
+                ),
+                const SizedBox(height: 14),
+              ],
+              if (temperatura != null) ...[
+                _MedidaCard(
+                  icono: FontAwesomeIcons.temperatureHalf,
+                  titulo: 'Temperatura',
+                  fondo: AppColors.skyDeep,
+                  sobre: Colors.white,
+                  estado: corral.temperaturaBaja
+                      ? const Pill('Baja', bg: Colors.white, fg: AppColors.blue, icon: FontAwesomeIcons.arrowDown)
+                      : const Pill('Normal', bg: Colors.white, fg: AppColors.green, icon: FontAwesomeIcons.circleCheck),
+                  valor: temperatura / 30 * 100,
+                  texto: '${temperatura.toStringAsFixed(0)}°',
+                  detalle: 'Rango óptimo: 12 a 18 °C',
+                ),
+                const SizedBox(height: 18),
+              ],
+              // RBAC: índices de salud y detalle del sensor solo con ver_indices (el lechero solo consulta).
+              if (veIndices) ...[
+                PanelIndices(corral: corral),
+                const SizedBox(height: 18),
+                ElevatedButton.icon(
+                  icon: const FaIcon(FontAwesomeIcons.chartLine, size: 22),
+                  label: const Text('Ver detalle del sensor'),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => SensorDetailScreen(corral: corral))),
+                ),
+              ],
             ],
           ),
         ),
@@ -165,7 +162,7 @@ class _MedidaCard extends StatelessWidget {
     const radio = BorderRadius.all(Radius.circular(26));
     return Semantics(
       container: true,
-      label: '$titulo. $detalle.',
+      label: '$titulo $texto. $detalle.',
       child: ExcludeSemantics(
         child: Container(
           decoration: BoxDecoration(
@@ -202,7 +199,9 @@ class _MedidaCard extends StatelessWidget {
                       Row(children: [
                         FaIcon(icono, size: 20, color: sobre),
                         const SizedBox(width: 8),
-                        Expanded(child: Text(titulo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: sobre))),
+                        Expanded(
+                          child: Text(titulo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: sobre)),
+                        ),
                       ]),
                       const SizedBox(height: 10),
                       estado,

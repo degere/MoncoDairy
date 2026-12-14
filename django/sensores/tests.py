@@ -480,3 +480,373 @@ class MoncoDairyAPISecurityAndFirebaseTests(TestCase):
         self.assertEqual(resp_schema.status_code, status.HTTP_200_OK)
         resp_docs = self.auth_client.get("/api/docs/")
         self.assertEqual(resp_docs.status_code, status.HTTP_200_OK)
+
+
+
+
+class FirebaseLoginTests(TestCase):
+    """Ingreso con Google vía Firebase Auth: solo correos autorizados y activos en Django."""
+
+    URL = "/api/auth/firebase/"
+    VERIFY = "sensores.views.google_id_token.verify_firebase_token"
+    INFO_OK = {"email": "Ana@Example.com", "email_verified": True, "firebase": {"sign_in_provider": "google.com"}}
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.rol = Rol.objects.create(nombre="VETERINARIO")
+
+    def _post(self):
+        return self.client.post(self.URL, {"id_token": "token-falso"}, format="json")
+
+    def test_token_invalido_responde_401(self):
+        with patch(self.VERIFY, side_effect=ValueError("malo")):
+            self.assertEqual(self._post().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_proveedor_distinto_de_google_responde_401(self):
+        info = {**self.INFO_OK, "firebase": {"sign_in_provider": "password"}}
+        with patch(self.VERIFY, return_value=info):
+            self.assertEqual(self._post().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_correo_no_autorizado_responde_403(self):
+        with patch(self.VERIFY, return_value=self.INFO_OK):
+            self.assertEqual(self._post().status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_correo_desactivado_responde_403(self):
+        Usuario.objects.create(rol=self.rol, nombre="Ana", email="ana@example.com", password_hash="x", activo=False)
+        with patch(self.VERIFY, return_value=self.INFO_OK):
+            self.assertEqual(self._post().status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_autorizado_recibe_tokens_y_permisos(self):
+        Usuario.objects.create(rol=self.rol, nombre="Ana", email="ana@example.com", password_hash="x", activo=True)
+        with patch(self.VERIFY, return_value=self.INFO_OK):
+            resp = self._post()
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn("access", resp.data["tokens"])
+        self.assertEqual(resp.data["permisos"]["rol"], "VETERINARIO")
+        self.assertTrue(resp.data["permisos"]["editar_umbrales"])
+        self.assertFalse(resp.data["permisos"]["gestionar_usuarios"])
+
+
+class RbacUsuariosYSyncTests(TestCase):
+    """Permisos por rol: gestión de usuarios y sincronización."""
+
+    def setUp(self):
+        cache.clear()
+        self.roles = {n: Rol.objects.create(nombre=n) for n in ["ADMINISTRADOR", "TERNERERO", "LECHERO"]}
+        self.admin = Usuario.objects.create(rol=self.roles["ADMINISTRADOR"], nombre="Admin",
+                                            email="admin@example.com", password_hash="x")
+        self.lechero = Usuario.objects.create(rol=self.roles["LECHERO"], nombre="Luis",
+                                              email="luis@example.com", password_hash="x")
+        self.ternerero = Usuario.objects.create(rol=self.roles["TERNERERO"], nombre="Tere",
+                                                email="tere@example.com", password_hash="x")
+
+    def _cliente(self, usuario):
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + generar_tokens_para_usuario(usuario)["access"])
+        return c
+
+    def test_mapa_de_permisos(self):
+        lechero = construir_permisos_rol("LECHERO")
+        self.assertFalse(lechero["ver_indices"])
+        self.assertFalse(lechero["recibir_alertas"])
+        partero = construir_permisos_rol("PARTERO")
+        self.assertTrue(partero["ver_maternidad"])
+        self.assertFalse(partero["editar_umbrales"])
+        self.assertTrue(construir_permisos_rol("ADMINISTRADOR")["gestionar_usuarios"])
+
+    def test_solo_admin_gestiona_usuarios(self):
+        self.assertEqual(self._cliente(self.ternerero).get("/api/usuarios/").status_code, status.HTTP_403_FORBIDDEN)
+        admin = self._cliente(self.admin)
+        self.assertEqual(admin.get("/api/usuarios/").status_code, status.HTTP_200_OK)
+        resp = admin.post("/api/usuarios/", {"email": "Nuevo@Example.com", "nombre": "Nuevo", "rol": "partero"},
+                          format="json")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        nuevo = Usuario.objects.get(email="nuevo@example.com")
+        self.assertEqual(nuevo.rol.nombre, "PARTERO")
+        resp = admin.patch(f"/api/usuarios/{nuevo.id}/", {"activo": False}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertFalse(Usuario.objects.get(id=nuevo.id).activo)
+
+    def test_no_queda_sin_administrador(self):
+        admin = self._cliente(self.admin)
+        resp = admin.patch(f"/api/usuarios/{self.admin.id}/", {"rol": "TERNERERO"}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        resp = admin.post("/api/usuarios/", {"email": "x", "rol": "TERNERERO"}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_desactivado_pierde_acceso_de_inmediato(self):
+        cliente = self._cliente(self.ternerero)
+        self.ternerero.activo = False
+        self.ternerero.save()
+        self.assertEqual(cliente.get("/api/telemetria/sync/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+    @patch("sensores.firebase_service.FirebaseService._leer_desde_recibido", side_effect=Exception("sin indice"))
+    @patch("sensores.firebase_service.FirebaseService._leer_crudos")
+    def test_sync_por_rol(self, mock_crudos, _mock_indice):
+        mock_crudos.return_value = {
+            "a": {"dispositivo": "N1", "corral_id": 1, "mediciones": {"temperatura_c": 12}, "recibido_ms": 1000},
+            "b": {"dispositivo": "N3", "corral_id": 3, "mediciones": {"temperatura_c": 13}, "recibido_ms": 2000},
+        }
+        self.assertEqual(self._cliente(self.lechero).get("/api/telemetria/sync/").status_code,
+                         status.HTTP_403_FORBIDDEN)
+        resp = self._cliente(self.ternerero).get("/api/telemetria/sync/")
+        self.assertEqual([l["id"] for l in resp.data["lecturas"]], ["a", "b"])
+        with self.settings(CORRALES_MATERNIDAD=[3]):
+            Rol.objects.create(nombre="OPERADOR")
+            self.ternerero.rol = Rol.objects.get(nombre="OPERADOR")
+            self.ternerero.save()
+            self.assertEqual(self._cliente(self.ternerero).get("/api/telemetria/sync/").status_code,
+                             status.HTTP_403_FORBIDDEN)
+
+
+from .indices import (  # noqa: E402
+    calcular_indices,
+    calcular_ith,
+    indices_pendientes,
+    indice_confort_termico,
+    indice_riesgo_patogenos,
+    temperatura_critica_inferior,
+)
+from .authentication import generar_tokens_para_usuario  # noqa: E402
+
+
+class IndicesSaludTernerosTests(TestCase):
+    """Índices de marco teórico: se activan según los sensores presentes."""
+
+    def test_ith_ecuacion_nrc_y_niveles(self):
+        self.assertAlmostEqual(calcular_ith(25, 60), 72.82, places=2)
+        self.assertAlmostEqual(calcular_ith(20, 50), 65.25, places=2)
+        niveles = {i["id"]: i["nivel"] for i in calcular_indices({"temperatura_c": 25, "humedad_pct": 60})}
+        self.assertEqual(niveles["ith"], "RIESGO")
+        niveles = {i["id"]: i["nivel"] for i in calcular_indices({"temperatura_c": 20, "humedad_pct": 50})}
+        self.assertEqual(niveles["ith"], "OPTIMO")
+
+    def test_indices_se_activan_solo_con_sensores_necesarios(self):
+        ids = {i["id"] for i in calcular_indices({"temperatura_c": 18})}
+        self.assertEqual(ids, {"confort_termico"})
+        ids = {i["id"] for i in calcular_indices({"temperatura_c": 18, "humedad_pct": 60})}
+        self.assertEqual(ids, {"ith", "confort_termico", "riesgo_patogenos"})
+        ids = {i["id"] for i in calcular_indices({"nh3_ppm": 12, "ruido_db": 90, "co2_ppm": 900})}
+        self.assertEqual(ids, {"amoniaco", "confort_acustico", "co2"})
+        pendientes = {p["id"]: p["faltan"] for p in indices_pendientes({"temperatura_c": 18})}
+        self.assertEqual(pendientes["ith"], ["humedad_pct"])
+        self.assertEqual(pendientes["amoniaco"], ["nh3_ppm"])
+
+    def test_confort_termico_por_edad_y_aire(self):
+        self.assertEqual(temperatura_critica_inferior(10), 15.0)
+        self.assertEqual(temperatura_critica_inferior(40), 10.0)
+        self.assertAlmostEqual(temperatura_critica_inferior(0, 0.2), 9.0)
+        self.assertAlmostEqual(temperatura_critica_inferior(0, 2.0), 17.0)
+        r = indice_confort_termico({"temperatura_c": 8.0}, edad_dias=14)
+        self.assertEqual(r["nivel"], "RIESGO")
+        self.assertIn("100 g", r["recomendacion"])
+
+    def test_riesgo_patogenos_frio_y_saturado(self):
+        r = indice_riesgo_patogenos({"temperatura_c": 10.0, "humedad_pct": 95.0}, edad_dias=14)
+        self.assertEqual(r["valor"], 75)
+        self.assertEqual(r["nivel"], "PELIGRO")
+        r = indice_riesgo_patogenos({"temperatura_c": 18.0, "humedad_pct": 55.0}, edad_dias=14)
+        self.assertEqual(r["nivel"], "OPTIMO")
+
+    def test_validador_acepta_sensores_modulares_y_formato_antiguo(self):
+        nuevo = validar_registro_telemetria("1764770000_WEMOS", {
+            "dispositivo": "WEMOS-D1-01",
+            "corral_id": 1,
+            "timestamp": "2026-12-03T14:00:00Z",
+            "recibido_ms": 1764770400000,
+            "mediciones": {"temperatura_c": 9.0, "luz_pct": 40, "sensor_desconocido": 1},
+        })
+        self.assertIsNotNone(nuevo)
+        self.assertEqual(nuevo["mediciones"], {"temperatura_c": 9.0, "luz_pct": 40.0})
+        self.assertIsNone(nuevo["humedad_ambiente_pct"])
+        self.assertEqual({i["id"] for i in nuevo["indices"]}, {"confort_termico", "iluminacion"})
+        self.assertEqual(nuevo["recibido_ms"], 1764770400000)
+
+        antiguo = validar_registro_telemetria("-Pabc", {
+            "dispositivo": {"node_id": "WEMOS-D1-01"},
+            "lecturas_crudas": {"temperatura_celsius": 21.5, "humedad_ambiente_pct": 70},
+            "marcas_tiempo": {"timestamp": 1764770400000},
+        })
+        self.assertEqual(antiguo["dispositivo"], "WEMOS-D1-01")
+        self.assertEqual(antiguo["timestamp"], "2025-12-03T14:00:00Z")
+        self.assertIn("ith", {i["id"] for i in antiguo["indices"]})
+
+        self.assertIsNone(validar_registro_telemetria("x", {"dispositivo": "N", "mediciones": {"co2_ppm": -5}}))
+        self.assertIsNone(validar_registro_telemetria("x", {"dispositivo": "N", "mediciones": {}}))
+
+
+class TelemetriaSyncTests(TestCase):
+    """Endpoint incremental para la app Offline-First."""
+
+    CRUDOS = {
+        "a": {"dispositivo": "N1", "mediciones": {"temperatura_c": 12}, "recibido_ms": 1000},
+        "b": {"dispositivo": "N1", "mediciones": {"temperatura_c": 13, "humedad_pct": 80}, "recibido_ms": 3000},
+        "c": {"dispositivo": "N1", "mediciones": {"temperatura_c": 14}, "recibido_ms": 2000,
+              "meta": {"retrasado": True}},
+        "d": {"dispositivo": "N1", "mediciones": {"temperatura_c": 999}, "recibido_ms": 4000},
+    }
+
+    def setUp(self):
+        cache.clear()
+        rol = Rol.objects.create(nombre="TERNERERO")
+        usuario = Usuario.objects.create(rol=rol, nombre="Ana", email="ana@example.com", password_hash="x")
+        self.client = APIClient()
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + generar_tokens_para_usuario(usuario)["access"])
+
+    def test_salud_es_publica(self):
+        resp = APIClient().get("/api/salud/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn("servidor_ms", resp.data)
+
+    def test_sync_requiere_autenticacion(self):
+        self.assertEqual(APIClient().get("/api/telemetria/sync/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+    @patch("sensores.firebase_service.FirebaseService._leer_desde_recibido", side_effect=Exception("Index not defined"))
+    @patch("sensores.firebase_service.FirebaseService._leer_crudos")
+    def test_sync_filtra_por_hora_de_llegada_y_ordena(self, mock_crudos, _mock_indice):
+        mock_crudos.return_value = self.CRUDOS
+        resp = self.client.get("/api/telemetria/sync/?desde_ms=1000")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual([l["id"] for l in resp.data["lecturas"]], ["c", "b"])
+        self.assertTrue(resp.data["lecturas"][0]["retrasado"])
+        self.assertEqual(resp.data["cursor"], 3000)
+
+    def test_sync_rechaza_cursor_invalido(self):
+        self.assertEqual(self.client.get("/api/telemetria/sync/?desde_ms=abc").status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_catalogo_lista_variables_e_indices(self):
+        resp = self.client.get("/api/indices/catalogo/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIn("nh3_ppm", resp.data["variables"])
+        self.assertIn("ith", [i["id"] for i in resp.data["indices"]])
+
+
+class SesionesYConfiguracionTests(TestCase):
+    """Rotación de tokens con lista negra, cierre de sesión y configuración de corrales por rol."""
+
+    def setUp(self):
+        cache.clear()
+        self.vet = Usuario.objects.create(rol=Rol.objects.create(nombre="VETERINARIO"), nombre="Vera",
+                                          email="vera@example.com", password_hash="x")
+        self.ternerero = Usuario.objects.create(rol=Rol.objects.create(nombre="TERNERERO"), nombre="Tere",
+                                                email="tere@example.com", password_hash="x")
+
+    def _cliente(self, usuario):
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + generar_tokens_para_usuario(usuario)["access"])
+        return c
+
+    def test_refresh_usado_no_sirve_dos_veces(self):
+        refresh = generar_tokens_para_usuario(self.vet)["refresh"]
+        primero = APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(primero.status_code, status.HTTP_200_OK)
+        segundo = APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(segundo.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_logout_invalida_el_refresh(self):
+        refresh = generar_tokens_para_usuario(self.vet)["refresh"]
+        self.assertEqual(APIClient().post("/api/auth/logout/", {"refresh": refresh}, format="json").status_code,
+                         status.HTTP_200_OK)
+        self.assertEqual(APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json").status_code,
+                         status.HTTP_401_UNAUTHORIZED)
+
+    def test_configuracion_de_corrales_por_rol(self):
+        url = "/api/corrales/2/configuracion/"
+        self.assertEqual(self._cliente(self.ternerero).put(url, {"edad_dias": 40}, format="json").status_code,
+                         status.HTTP_403_FORBIDDEN)
+        resp = self._cliente(self.vet).put(url, {"edad_dias": 40}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["actualizado_por"], "vera@example.com")
+        self.assertEqual(self._cliente(self.vet).put(url, {"edad_dias": 999}, format="json").status_code,
+                         status.HTTP_400_BAD_REQUEST)
+        lista = self._cliente(self.ternerero).get("/api/corrales/configuracion/")
+        self.assertEqual(lista.status_code, status.HTTP_200_OK)
+        self.assertEqual(lista.data[0]["edad_dias"], 40)
+
+    def test_documentacion_api_solo_administradores(self):
+        self.assertEqual(self._cliente(self.ternerero).get("/api/schema/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self._cliente(self.vet).get("/api/schema/").status_code, status.HTTP_200_OK)
+
+
+class EstadoCamaTests(TestCase):
+    """HU-002 camas calientes: índice de la cama solo con sensor en la paja."""
+
+    def test_estado_cama_niveles_y_activacion(self):
+        ids = {i["id"] for i in calcular_indices({"temperatura_c": 15, "humedad_pct": 70})}
+        self.assertNotIn("estado_cama", ids)
+        niveles = {v: {i["id"]: i["nivel"] for i in calcular_indices({"humedad_cama_pct": v})}["estado_cama"]
+                   for v in (50, 65, 80)}
+        self.assertEqual(niveles, {50: "OPTIMO", 65: "ATENCION", 80: "RIESGO"})
+
+
+class ReportesAmbientalesTests(TestCase):
+    """Consolidación por hora, disponibilidad según cobertura y permisos del reporte."""
+
+    def setUp(self):
+        cache.clear()
+        from datetime import timedelta
+        from .reportes import acumular_lecturas
+        self.timedelta = timedelta
+        self.acumular = acumular_lecturas
+        roles = {n: Rol.objects.create(nombre=n) for n in ["ADMINISTRADOR", "TERNERERO"]}
+        self.admin = Usuario.objects.create(rol=roles["ADMINISTRADOR"], nombre="A", email="a@example.com",
+                                            password_hash="x")
+        self.ternerero = Usuario.objects.create(rol=roles["TERNERERO"], nombre="T", email="t@example.com",
+                                                password_hash="x")
+        # Evita llamar a Firebase: la consolidación previa al reporte no hace nada en las pruebas.
+        p = patch("sensores.reportes.consolidar_si_corresponde", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _cliente(self, usuario):
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + generar_tokens_para_usuario(usuario)["access"])
+        return c
+
+    def _lectura(self, hace, corral=2, temp=20.0, hum=60.0, nivel="OPTIMO", ith=None):
+        ms = int((timezone.now() - hace).timestamp() * 1000)
+        indices = [{"id": "ith", "valor": ith}] if ith is not None else []
+        return {"corral_id": corral, "medido_ms": ms, "recibido_ms": ms, "mediciones":
+                {"temperatura_c": temp, "humedad_pct": hum}, "indices": indices, "nivel_general": nivel}
+
+    def test_acumula_min_max_promedio_por_hora(self):
+        from .models import ResumenAmbientalHora, ResumenNivelHora
+        base = self.timedelta(hours=3)
+        self.acumular([self._lectura(base, temp=10.0, ith=60), self._lectura(base, temp=20.0, nivel="RIESGO")])
+        self.acumular([self._lectura(base, temp=30.0)])  # una segunda pasada suma, no reemplaza
+        fila = ResumenAmbientalHora.objects.get(variable="temperatura_c")
+        self.assertEqual((fila.n, fila.minimo, fila.maximo, fila.suma), (3, 10.0, 30.0, 60.0))
+        self.assertTrue(ResumenAmbientalHora.objects.filter(variable="ith").exists())
+        niv = ResumenNivelHora.objects.get()
+        self.assertEqual((niv.optimo, niv.riesgo), (2, 1))
+
+    def test_periodos_solo_si_los_datos_los_cubren(self):
+        from .reportes import disponibilidad
+        self.acumular([self._lectura(self.timedelta(days=9)), self._lectura(self.timedelta(hours=1))])
+        estado = {p["id"]: p["disponible"] for p in disponibilidad(None)["periodos"]}
+        self.assertEqual(estado, {"dia": True, "semana": True, "mes": False, "anio": False})
+        vacio = disponibilidad([99])["periodos"]
+        self.assertFalse(any(p["disponible"] for p in vacio))
+
+    def test_endpoint_permisos_cobertura_y_csv(self):
+        self.acumular([self._lectura(self.timedelta(days=8), temp=25.0),  # fuera de la semana, pero la cubre
+                       self._lectura(self.timedelta(days=2), temp=31.0, hum=70.0, ith=82.0, nivel="PELIGRO"),
+                       self._lectura(self.timedelta(hours=2), temp=18.0)])
+        url = "/api/reportes/ambientales/"
+        self.assertEqual(self._cliente(self.ternerero).get(url, {"periodo": "dia"}).status_code,
+                         status.HTTP_403_FORBIDDEN)
+        admin = self._cliente(self.admin)
+        disp = admin.get(url + "disponibles/").json()
+        self.assertEqual(disp["corrales_con_datos"], [2])
+        self.assertEqual(admin.get(url, {"periodo": "mes"}).status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(admin.get(url, {"periodo": "otro"}).status_code, status.HTTP_400_BAD_REQUEST)
+        rep = admin.get(url, {"periodo": "semana", "corral": "2"}).json()
+        temp = next(v for v in rep["variables"] if v["clave"] == "temperatura_c")
+        self.assertEqual((temp["min"], temp["max"], temp["lecturas"]), (18.0, 31.0, 2))
+        self.assertEqual(rep["niveles"]["PELIGRO"]["lecturas"], 1)
+        self.assertTrue(any("78" in h["texto"] for h in rep["hallazgos"]))
+        csv_resp = admin.get(url, {"periodo": "semana", "formato": "csv"})
+        self.assertEqual(csv_resp.status_code, status.HTTP_200_OK)
+        self.assertIn("text/csv", csv_resp["Content-Type"])
+        self.assertIn("Temperatura del aire", csv_resp.content.decode("utf-8-sig"))

@@ -11,14 +11,34 @@ import jwt
 from .models import Usuario
 
 
+ROLES_VALIDOS = {"ADMINISTRADOR", "VETERINARIO", "PARTERO", "TERNERERO", "LECHERO"}
+
+_TERNERERA = {"ADMINISTRADOR", "VETERINARIO", "PARTERO", "TERNERERO"}
+
+
 def construir_permisos_rol(rol_nombre: str) -> dict:
+    """
+    Única fuente de verdad del RBAC: rol -> permisos.
+    Django los usa para proteger cada endpoint y los envía en el JWT para que la app
+    muestre solo lo permitido (la app no tiene su propia lista de roles).
+    """
     rol = (rol_nombre or '').upper()
     return {
         "rol": rol,
+        # permisos originales (se mantienen por compatibilidad)
         "acceso_admin": rol in ["ADMINISTRADOR", "VETERINARIO"],
         "acceso_terreno": True,
         "acceso_maternidad": rol in ["ADMINISTRADOR", "PARTERO", "TERNERERO", "VETERINARIO"],
         "acceso_ordenia": rol in ["ADMINISTRADOR", "LECHERO", "VETERINARIO"],
+        # permisos finos de la app
+        "ver_indices": rol in _TERNERERA,          # lecturas, índices, historial
+        "recibir_alertas": rol in _TERNERERA,      # avisos y notificaciones
+        "ver_maternidad": rol in _TERNERERA,       # corral de partos
+        "gestionar_sensores": rol in ["ADMINISTRADOR", "VETERINARIO"],
+        "editar_umbrales": rol in ["ADMINISTRADOR", "VETERINARIO"],
+        "configurar_servidor": rol == "ADMINISTRADOR",
+        "gestionar_usuarios": rol == "ADMINISTRADOR",
+        "ver_reportes": rol == "ADMINISTRADOR",       # reportes ambientales por día/semana/mes/año
     }
 
 

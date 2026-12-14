@@ -7,13 +7,19 @@ environment:
   sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
-  http: ^1.2.0
   flutter:
     sdk: flutter
-  font_awesome_flutter: ^11.0.0
-  # Cuando conectes el backend, agrega:
-  # dio: ^5.4.0                    # HTTP hacia Django REST
-  # drift: ^2.18.0 / sqflite       # cache offline local
+  google_sign_in: ^6.2.2          # primer ingreso con Google
+  flutter_secure_storage: ^9.2.2  # sesión y PIN (hash) guardados de forma segura en el teléfono
+  cryptography: ^2.7.0            # PBKDF2 para el hash del PIN
+  http: ^1.2.2                    # llamadas a Django
+  font_awesome_flutter: ^11.0.0   # iconos del diseño visual (estilo campo)
+  sqflite: ^2.4.1                 # base local (Offline-First): lecturas y cursor de sincronización
+  path: ^1.9.0
+  flutter_local_notifications: 19.4.2
+  workmanager: ^0.10.10
+  firebase_core: 4.2.0
+  firebase_auth: 6.1.0
 
 dev_dependencies:
   flutter_test:

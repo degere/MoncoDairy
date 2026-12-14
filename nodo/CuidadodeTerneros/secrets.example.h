@@ -5,8 +5,8 @@
 // =========================================================================
 
 // ---- Red Wi-Fi ----
-#define WIFI_SSID     "POCO F5 Pro"
-#define WIFI_PASSWORD "kjksdsod"
+#define WIFI_SSID     "NOMBRE_DE_TU_WIFI"
+#define WIFI_PASSWORD "CLAVE_DE_TU_WIFI"
 
 // ---- Firebase (google-services.json) ----
 #define API_KEY      "TU_API_KEY_DE_FIREBASE"

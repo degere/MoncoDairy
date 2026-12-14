@@ -1,0 +1,4 @@
+# Credenciales del nodo: no subir al repositorio
+secrets.h
+# Copia de respaldo previa a LittleFS
+*.bak-antes-littlefs

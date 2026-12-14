@@ -1,0 +1,116 @@
+# Despliegue de producción de MoncoDairy (servidor Linux con Docker).
+# Ver deploy/README.md. Uso:  docker compose --env-file .env.produccion up -d --build
+name: moncodairy
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: moncodairy
+      POSTGRES_USER: moncodairy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env.produccion}
+    volumes:
+      - postgres_datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moncodairy -d moncodairy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: ../django
+    restart: unless-stopped
+    env_file: .env.produccion
+    environment:
+      DATABASE_URL: postgres://moncodairy:${POSTGRES_PASSWORD}@db:5432/moncodairy
+      DEBUG: "False"
+      SECURE_SSL_REDIRECT: "True"
+      DETRAS_DE_PROXY_HTTPS: "True"
+      CACHE_BACKEND: django.core.cache.backends.db.DatabaseCache
+      CACHE_LOCATION: cache_moncodairy
+      FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase_cuenta_servicio
+      LOG_DIR: /app/logs
+    secrets:
+      - firebase_cuenta_servicio
+    volumes:
+      - registros:/app/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/salud/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    # Sin puertos publicados: solo Caddy (HTTPS) llega a Django.
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMINIO: ${DOMINIO:?Define DOMINIO en .env.produccion}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_datos:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+  # Tareas diarias: borrar telemetría antigua de Firebase (plan Spark) y tokens/sesiones vencidos.
+  mantenimiento:
+    build: ../django
+    restart: unless-stopped
+    env_file: .env.produccion
+    environment:
+      DATABASE_URL: postgres://moncodairy:${POSTGRES_PASSWORD}@db:5432/moncodairy
+      FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase_cuenta_servicio
+      LOG_DIR: /app/logs
+    secrets:
+      - firebase_cuenta_servicio
+    volumes:
+      - registros:/app/logs
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "while true; do
+         python manage.py purgar_telemetria;
+         python manage.py flushexpiredtokens;
+         python manage.py clearsessions;
+         sleep 86400;
+       done"
+
+  # Respaldo diario de PostgreSQL (se conservan 14 días).
+  respaldo:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - respaldos:/respaldos
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "while true; do
+         pg_dump -h db -U moncodairy -d moncodairy -Fc -f /respaldos/moncodairy_$$(date +%Y%m%d_%H%M).dump;
+         find /respaldos -name '*.dump' -mtime +14 -delete;
+         sleep 86400;
+       done"
+
+secrets:
+  firebase_cuenta_servicio:
+    file: ./secretos/serviceAccountKey.json
+
+volumes:
+  postgres_datos:
+  respaldos:
+  registros:
+  caddy_datos:
+  caddy_config:

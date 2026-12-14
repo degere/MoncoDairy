@@ -255,7 +255,9 @@ class OnlineBadge extends StatelessWidget {
 class EncabezadoMarca extends StatelessWidget {
   final Widget child;
   final EdgeInsets padding;
-  const EncabezadoMarca({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(20, 18, 20, 22)});
+  final bool sol;
+  final bool nubes;
+  const EncabezadoMarca({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(20, 18, 20, 22), this.sol = true, this.nubes = true});
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +271,7 @@ class EncabezadoMarca extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radio,
         child: CustomPaint(
-          painter: _PaisajePainter(),
+          painter: _PaisajePainter(sol: sol, nubes: nubes),
           child: Padding(padding: padding, child: child),
         ),
       ),
@@ -279,11 +281,17 @@ class EncabezadoMarca extends StatelessWidget {
 
 /// Sol, nubes y dos colinas con surcos de cultivo. Todo con transparencias para no pelear con el texto.
 class _PaisajePainter extends CustomPainter {
+  final bool sol;
+  final bool nubes;
+  const _PaisajePainter({this.sol = true, this.nubes = true});
+
   @override
   void paint(Canvas canvas, Size s) {
-    final sol = Offset(s.width * 0.86, s.height * 0.30);
-    canvas.drawCircle(sol, 46, Paint()..color = AppColors.sun.withValues(alpha: 0.20));
-    canvas.drawCircle(sol, 30, Paint()..color = AppColors.sun);
+    if (sol) {
+      final centro = Offset(s.width * 0.86, s.height * 0.30);
+      canvas.drawCircle(centro, 46, Paint()..color = AppColors.sun.withValues(alpha: 0.20));
+      canvas.drawCircle(centro, 30, Paint()..color = AppColors.sun);
+    }
 
     void nube(double x, double y, double k) {
       final p = Paint()..color = Colors.white.withValues(alpha: 0.20);
@@ -293,8 +301,10 @@ class _PaisajePainter extends CustomPainter {
       canvas.drawCircle(c + Offset(27 * k, 4 * k), 9 * k, p);
     }
 
-    nube(0.60, 0.22, 1);
-    nube(0.40, 0.62, 0.8);
+    if (nubes) {
+      nube(0.60, 0.22, 1);
+      nube(0.40, 0.62, 0.8);
+    }
 
     Path colina(double base, double amp) => Path()
       ..moveTo(0, s.height)
@@ -327,7 +337,7 @@ class _PaisajePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter old) => false;
+  bool shouldRepaint(covariant _PaisajePainter old) => old.sol != sol || old.nubes != nubes;
 }
 
 /// Título de pantalla sobre el encabezado verde (texto blanco).
@@ -354,6 +364,126 @@ class TituloPantalla extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(subtitulo!, style: const TextStyle(fontSize: 14.5, color: Color(0xE6FFFFFF))),
               ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Encabezado de una pantalla secundaria (se abre desde Ajustes): flecha para volver, título y acciones, sobre el verde de campo.
+class EncabezadoSub extends StatelessWidget {
+  final String titulo;
+  final String? subtitulo;
+  final List<Widget> acciones;
+  const EncabezadoSub(this.titulo, {super.key, this.subtitulo, this.acciones = const []});
+
+  @override
+  Widget build(BuildContext context) {
+    return EncabezadoMarca(
+      sol: acciones.isEmpty,
+      nubes: false,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 26),
+      child: SafeArea(
+        bottom: false,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            IconButton(
+              tooltip: 'Volver',
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const FaIcon(FontAwesomeIcons.arrowLeft, color: Colors.white, size: 24),
+            ),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(titulo, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+              ),
+            ),
+            ...acciones,
+          ]),
+          if (subtitulo != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 14, right: 12, top: 2),
+              child: Text(subtitulo!, style: const TextStyle(fontSize: 14, color: Color(0xE6FFFFFF))),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Botón de icono blanco para las acciones de [EncabezadoSub].
+class AccionEncabezado extends StatelessWidget {
+  final FaIconData icono;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  const AccionEncabezado({super.key, required this.icono, required this.tooltip, this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: FaIcon(icono, color: onPressed == null ? const Color(0x80FFFFFF) : Colors.white, size: 22),
+      );
+}
+
+/// Cuadro de color con un icono blanco dentro (mismo recurso que las tarjetas de avisos y sensores).
+class IconoCuadro extends StatelessWidget {
+  final FaIconData icono;
+  final Color color;
+  final double tamano;
+  const IconoCuadro(this.icono, {super.key, this.color = AppColors.green, this.tamano = 46});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: tamano,
+        height: tamano,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(tamano * 0.3)),
+        child: FaIcon(icono, size: tamano * 0.42, color: Colors.white),
+      );
+}
+
+/// Título de sección dentro de una lista (por ejemplo en Ajustes).
+class SeccionTitulo extends StatelessWidget {
+  final String texto;
+  const SeccionTitulo(this.texto, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+        child: Text(texto, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.text)),
+      );
+}
+
+/// Fila de menú: cuadro de color, título, descripción y flecha.
+class TarjetaMenu extends StatelessWidget {
+  final FaIconData icono;
+  final Color color;
+  final String titulo;
+  final String descripcion;
+  final VoidCallback onTap;
+  const TarjetaMenu({super.key, required this.icono, required this.titulo, required this.descripcion, required this.onTap, this.color = AppColors.green});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '$titulo. $descripcion',
+      child: ExcludeSemantics(
+        child: AppCard(
+          onTap: onTap,
+          child: Row(children: [
+            IconoCuadro(icono, color: color),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(titulo, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: AppColors.text)),
+                const SizedBox(height: 2),
+                Text(descripcion, style: const TextStyle(fontSize: 13.5, color: AppColors.textMuted)),
+              ]),
+            ),
+            const FaIcon(FontAwesomeIcons.chevronRight, size: 16, color: AppColors.textMuted),
           ]),
         ),
       ),

@@ -1,3 +1,6 @@
 Claude outputs/
 .idea/
-Flutter/oracleJdk-27/ 
+Flutter/oracleJdk-27/
+
+# Credenciales de los nodos simulados
+simulador/nodos_sim.json

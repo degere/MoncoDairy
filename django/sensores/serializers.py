@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.contrib.auth.hashers import make_password
-from .models import Alerta, LecturaSensor, Rol, Sensor, Usuario
+from .models import Alerta, ConfiguracionCorral, LecturaSensor, Rol, Sensor, Usuario
 
 
 class RolSerializer(serializers.ModelSerializer):
@@ -50,6 +50,10 @@ class LoginPINSerializer(serializers.Serializer):
         if not value.isdigit() or len(value) != 6:
             raise serializers.ValidationError("El PIN debe ser un código numérico de 6 dígitos.")
         return value
+
+
+class FirebaseLoginSerializer(serializers.Serializer):
+    id_token = serializers.CharField(required=True, write_only=True, max_length=4096)
 
 
 class SensorSerializer(serializers.ModelSerializer):
@@ -114,3 +118,37 @@ class IngestaIoTInputSerializer(serializers.Serializer):
 class VerificacionRFIDInputSerializer(serializers.Serializer):
     codigo_rfid = serializers.CharField(required=True, max_length=64)
     bajada = serializers.IntegerField(required=False, min_value=1, max_value=38)
+
+
+class UsuarioAutorizadoInputSerializer(serializers.Serializer):
+    """Alta y edición de correos autorizados desde la app (Ajustes -> Usuarios)."""
+    email = serializers.EmailField(required=False)
+    nombre = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    rol = serializers.CharField(max_length=50, required=False)
+    activo = serializers.BooleanField(required=False)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate_rol(self, value):
+        from .authentication import ROLES_VALIDOS
+        rol = value.strip().upper()
+        if rol not in ROLES_VALIDOS:
+            raise serializers.ValidationError(f"Rol no válido. Usa uno de: {', '.join(sorted(ROLES_VALIDOS))}.")
+        return rol
+
+
+class ConfiguracionCorralSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConfiguracionCorral
+        fields = ['corral_id', 'nombre', 'edad_dias', 'actualizado_en', 'actualizado_por']
+        read_only_fields = ['corral_id', 'actualizado_en', 'actualizado_por']
+
+    def validate_edad_dias(self, value):
+        if not 0 <= value <= 365:
+            raise serializers.ValidationError("La edad debe estar entre 0 y 365 días.")
+        return value
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField(required=True, write_only=True)

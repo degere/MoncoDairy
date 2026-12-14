@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/services.dart';
 import '../core/auth_service.dart';
 import '../core/config.dart';
 import '../core/theme.dart';
+import '../widgets/common.dart';
 import 'home_shell.dart';
 
 /// Pantalla de ingreso Offline-First:
@@ -191,147 +193,154 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+
   // ------------------------------------------------------------------ UI
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-          child: Column(
-            children: [
-              _encabezado(),
-              const SizedBox(height: 32),
-              if (_modo == _Modo.cargando)
-                const Padding(
-                  padding: EdgeInsets.only(top: 24),
-                  child: CircularProgressIndicator(color: AppColors.green),
-                )
-              else ...[
-                ..._contenidoSegunModo(),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!,
-                      textAlign: TextAlign.center,
-                      style:
-                          const TextStyle(color: AppColors.red, fontSize: 13)),
+      body: SingleChildScrollView(
+        child: Column(
+          children: [
+            _encabezado(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_modo == _Modo.cargando)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 24),
+                      child: Center(child: CircularProgressIndicator(color: AppColors.green)),
+                    )
+                  else ...[
+                    ..._contenidoSegunModo(),
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(14)),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            const FaIcon(FontAwesomeIcons.circleExclamation, color: AppColors.red, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(_error!,
+                                  style: const TextStyle(color: AppColors.red, fontSize: 15, fontWeight: FontWeight.w700)),
+                            ),
+                          ]),
+                        ),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 26),
+                  const Center(
+                    child: Text('Agrícola Moncopulli S.A.', style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
+                  ),
                 ],
-              ],
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _encabezado() {
-    return Column(
-      children: [
-        // TODO: reemplazar por la ilustración del Figma (assets/images/portada.png)
-        Container(
-          height: 200,
+    return EncabezadoMarca(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 64),
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
           width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.greenSoft,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.border),
-          ),
-          child:
-              const Icon(Icons.agriculture, size: 80, color: AppColors.green),
+          child: Column(children: [
+            const SizedBox(height: 36),
+            Container(
+              width: 92,
+              height: 92,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 8))],
+              ),
+              child: const FaIcon(FontAwesomeIcons.tractor, size: 44, color: AppColors.green),
+            ),
+            const SizedBox(height: 18),
+            Semantics(
+              header: true,
+              child: const Text('MoncoDairy Sense',
+                  style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: Colors.white)),
+            ),
+            const SizedBox(height: 4),
+            const Text('Monitor de salud de terneros', style: TextStyle(color: Color(0xE6FFFFFF), fontSize: 16)),
+          ]),
         ),
-        const SizedBox(height: 24),
-        const Text('MoncoDairy Sense',
-            style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w700,
-                color: AppColors.green)),
-        const SizedBox(height: 4),
-        const Text('Monitor de Sensores',
-            style: TextStyle(color: AppColors.textMuted, fontSize: 15)),
-      ],
+      ),
     );
   }
+
+  Widget _titulo(String texto, String detalle) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(texto, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text)),
+        const SizedBox(height: 4),
+        Text(detalle, style: const TextStyle(fontSize: 15, color: AppColors.textMuted)),
+      ]);
 
   List<Widget> _contenidoSegunModo() {
     switch (_modo) {
       case _Modo.google:
         return [
-          const Text('Primer ingreso',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              textAlign: TextAlign.center),
-          const SizedBox(height: 6),
-          const Text(
-            'Inicia sesión con tu cuenta de Google autorizada. '
-            'Necesitas internet solo esta vez; después entrarás con un PIN.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 24),
+          _titulo('Primer ingreso',
+              'Inicia sesión con tu cuenta de Google autorizada. Necesitas internet solo esta vez; después entrarás con un PIN.'),
+          const SizedBox(height: 22),
           OutlinedButton.icon(
             onPressed: _trabajando ? null : _continuarConGoogle,
             icon: _trabajando
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.account_circle_outlined),
-            label: const Text('CONTINUAR CON GOOGLE'),
-            style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(48)),
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const FaIcon(FontAwesomeIcons.google, size: 20),
+            label: const Text('Continuar con Google'),
           ),
         ];
       case _Modo.crearPin:
         return [
-          Text('Hola, ${_sesion?.nombre ?? ''}',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              textAlign: TextAlign.center),
-          const SizedBox(height: 6),
-          const Text(
-            'Crea un PIN de 6 números. Lo usarás para entrar, incluso sin internet. '
-            'Queda guardado solo en este teléfono.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textMuted),
-          ),
-          const SizedBox(height: 20),
+          _titulo('Hola, ${_sesion?.nombre ?? ''}',
+              'Crea un PIN de 6 números. Lo usarás para entrar, incluso sin internet. Queda guardado solo en este teléfono.'),
+          const SizedBox(height: 18),
           _campoPin(_pinCtrl, 'Nuevo PIN de 6 dígitos'),
           const SizedBox(height: 14),
           _campoPin(_pin2Ctrl, 'Repite el PIN'),
           const SizedBox(height: 14),
           _puntos(_pinCtrl.text.length),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           ElevatedButton(
             onPressed: _trabajando ? null : _guardarPin,
-            child: _trabajando
-                ? _cargandoBlanco()
-                : const Text('GUARDAR PIN Y ENTRAR'),
+            child: _trabajando ? _cargandoBlanco() : const Text('Guardar PIN y entrar'),
           ),
         ];
       case _Modo.ingresarPin:
         return [
-          Text(_sesion?.email ?? '',
-              style: const TextStyle(color: AppColors.textMuted),
-              textAlign: TextAlign.center),
-          const SizedBox(height: 16),
+          _titulo('Iniciar sesión', _sesion?.email ?? 'Entra con tu PIN de 6 dígitos.'),
+          const SizedBox(height: 18),
           _campoPin(_pinCtrl, 'PIN de 6 dígitos', alCompletar: _entrarConPin),
           const SizedBox(height: 14),
           _puntos(_pinCtrl.text.length),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           ElevatedButton(
             onPressed: _trabajando ? null : _entrarConPin,
-            child: _trabajando ? _cargandoBlanco() : const Text('ENTRAR'),
+            child: _trabajando ? _cargandoBlanco() : const Text('Entrar'),
           ),
           const SizedBox(height: 8),
           TextButton(
-              onPressed: _trabajando ? null : _olvidePin,
-              child: const Text('Olvidé mi PIN / Usar otra cuenta')),
+            onPressed: _trabajando ? null : _olvidePin,
+            child: const Text('Olvidé mi PIN / Usar otra cuenta'),
+          ),
         ];
       case _Modo.cargando:
         return const [];
     }
   }
 
-  Widget _campoPin(TextEditingController ctrl, String etiqueta,
-      {VoidCallback? alCompletar}) {
+  Widget _campoPin(TextEditingController ctrl, String etiqueta, {VoidCallback? alCompletar}) {
     return TextField(
       controller: ctrl,
       obscureText: true,
@@ -342,8 +351,7 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => _error = null);
         if (v.length == 6) alCompletar?.call();
       },
-      decoration:
-          _decoration(etiqueta, Icons.lock_outline).copyWith(counterText: ''),
+      decoration: _decoration(etiqueta, FontAwesomeIcons.lock).copyWith(counterText: ''),
     );
   }
 
@@ -352,38 +360,36 @@ class _LoginScreenState extends State<LoginScreen> {
       mainAxisAlignment: MainAxisAlignment.center,
       children: List.generate(6, (i) {
         final lleno = i < llenos;
-        return Container(
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
           margin: const EdgeInsets.symmetric(horizontal: 5),
-          width: 12,
-          height: 12,
+          width: 13,
+          height: 13,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: lleno ? AppColors.green : Colors.transparent,
-            border: Border.all(
-                color: lleno ? AppColors.green : AppColors.border, width: 1.5),
+            color: lleno ? AppColors.green : AppColors.sun.withValues(alpha: 0.45),
           ),
         );
       }),
     );
   }
 
-  Widget _cargandoBlanco() => const SizedBox(
-      width: 22,
-      height: 22,
-      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
+  Widget _cargandoBlanco() =>
+      const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
 
-  InputDecoration _decoration(String label, IconData icon) {
+  InputDecoration _decoration(String label, FaIconData icon) {
+    final borde = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppColors.border));
     return InputDecoration(
       labelText: label,
-      suffixIcon: Icon(icon),
+      floatingLabelStyle: const TextStyle(fontSize: 16, color: AppColors.green, fontWeight: FontWeight.w700),
+      suffixIcon: SizedBox(width: 52, child: Center(child: FaIcon(icon, size: 20, color: AppColors.textMuted))),
       filled: true,
       fillColor: Colors.white,
-      border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.border)),
-      enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.border)),
+      border: borde,
+      enabledBorder: borde,
+      focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppColors.green, width: 2)),
     );
   }
 }

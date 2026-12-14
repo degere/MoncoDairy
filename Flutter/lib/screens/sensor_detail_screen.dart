@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
@@ -14,101 +15,159 @@ class SensorDetailScreen extends StatelessWidget {
     final critico = corral.nivelHumedad == Nivel.critico;
     final codigo = 'S-H-${corral.id.toString().padLeft(3, '0')}';
     return Scaffold(
-      appBar: AppBar(
-          title:
-              const Text('Sensor de Humedad', style: TextStyle(fontSize: 16))),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Flexible(
-              child: Text('${corral.nombre} — ${corral.descripcion}',
-                  style: const TextStyle(
-                      color: AppColors.green, fontWeight: FontWeight.w600)),
-            ),
-            const Pill('Activo', bg: AppColors.greenSoft, fg: AppColors.green),
-          ]),
-          const SizedBox(height: 12),
-          AppCard(
-            borderColor: critico ? AppColors.red : AppColors.border,
-            borderWidth: critico ? 2 : 1,
+      body: Column(children: [
+        EncabezadoMarca(
+          padding: const EdgeInsets.fromLTRB(8, 8, 20, 20),
+          child: SafeArea(
+            bottom: false,
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Humedad actual', style: TextStyle(fontSize: 13)),
-                if (critico)
-                  const Pill('ALERTA CRÍTICA',
-                      bg: AppColors.redSoft, fg: AppColors.red),
-              ]),
-              Text.rich(TextSpan(children: [
-                TextSpan(
-                    text: fmtValor(corral.humedad, '%'),
-                    style: TextStyle(
-                        fontSize: 56,
-                        fontWeight: FontWeight.w800,
-                        color: nivelColor(corral.nivelHumedad))),
-                TextSpan(
-                    text: ' HR',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: nivelColor(corral.nivelHumedad))),
-              ])),
               Row(children: [
-                const Icon(Icons.schedule,
-                    size: 14, color: AppColors.textMuted),
-                const SizedBox(width: 4),
-                Text(
-                    corral.enVivo
-                        ? 'Última lectura: ${haceCuanto(corral.actualizado)}'
-                        : 'Datos simulados',
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.textMuted)),
-              ]),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          AppCard(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Text('Últimas 24 horas',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const Pill('Límites: 60% - 80%',
-                    bg: AppColors.orangeSoft, fg: Color(0xFF8A5A00)),
-              ]),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 180,
-                child: FutureBuilder<List<double>>(
-                  future: Repository.instance.getHumedad24h(corral.id),
-                  builder: (_, snap) {
-                    if (!snap.hasData)
-                      return const Center(child: CircularProgressIndicator());
-                    return CustomPaint(
-                        size: Size.infinite,
-                        painter: _ChartPainter(snap.data!));
-                  },
+                IconButton(
+                  tooltip: 'Volver',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const FaIcon(FontAwesomeIcons.arrowLeft,
+                      color: Colors.white, size: 26),
                 ),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: const Text('Sensor de humedad',
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white)),
+                  ),
+                ),
+                OnlineBadge(
+                    enLinea: corral.enVivo,
+                    texto: corral.enVivo ? 'En vivo' : 'Simulado'),
+              ]),
+              Padding(
+                padding: const EdgeInsets.only(left: 12, top: 4),
+                child: Text('${corral.nombre} · ${corral.descripcion}',
+                    style: const TextStyle(
+                        fontSize: 14, color: Color(0xE6FFFFFF))),
               ),
             ]),
           ),
-          const SizedBox(height: 12),
-          AppCard(
-            child: Column(children: [
-              Row(children: [
-                Expanded(child: _dato('ID del sensor', codigo)),
-                Expanded(child: _dato('Origen', corral.enVivo ? 'Nodo en vivo' : 'Simulado')),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Flexible(
+                  child: Text('${corral.nombre} — ${corral.descripcion}',
+                      style: const TextStyle(
+                          color: AppColors.green, fontWeight: FontWeight.w600)),
+                ),
+                const Pill('Activo',
+                    bg: AppColors.greenSoft, fg: AppColors.green),
               ]),
               const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: _dato('Variables medidas', '${corral.mediciones.length}')),
-                Expanded(child: _dato('Última lectura', corral.actualizado == null ? '—' : TimeOfDay.fromDateTime(corral.actualizado!.toLocal()).format(context))),
-              ]),
-            ]),
+              AppCard(
+                borderColor: critico ? AppColors.red : AppColors.border,
+                borderWidth: critico ? 2 : 1,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Humedad actual',
+                                style: TextStyle(fontSize: 13)),
+                            if (critico)
+                              const Pill('ALERTA CRÍTICA',
+                                  bg: AppColors.redSoft, fg: AppColors.red),
+                          ]),
+                      Text.rich(TextSpan(children: [
+                        TextSpan(
+                            text: fmtValor(corral.humedad, '%'),
+                            style: TextStyle(
+                                fontSize: 56,
+                                fontWeight: FontWeight.w800,
+                                color: nivelColor(corral.nivelHumedad))),
+                        TextSpan(
+                            text: ' HR',
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: nivelColor(corral.nivelHumedad))),
+                      ])),
+                      Row(children: [
+                        const Icon(Icons.schedule,
+                            size: 14, color: AppColors.textMuted),
+                        const SizedBox(width: 4),
+                        Text(
+                            corral.enVivo
+                                ? 'Última lectura: ${haceCuanto(corral.actualizado)}'
+                                : 'Datos simulados',
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.textMuted)),
+                      ]),
+                    ]),
+              ),
+              const SizedBox(height: 12),
+              AppCard(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Últimas 24 horas',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            const Pill('Límites: 60% - 80%',
+                                bg: AppColors.orangeSoft,
+                                fg: Color(0xFF8A5A00)),
+                          ]),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 180,
+                        child: FutureBuilder<List<double>>(
+                          future: Repository.instance.getHumedad24h(corral.id),
+                          builder: (_, snap) {
+                            if (!snap.hasData)
+                              return const Center(
+                                  child: CircularProgressIndicator());
+                            return CustomPaint(
+                                size: Size.infinite,
+                                painter: _ChartPainter(snap.data!));
+                          },
+                        ),
+                      ),
+                    ]),
+              ),
+              const SizedBox(height: 12),
+              AppCard(
+                child: Column(children: [
+                  Row(children: [
+                    Expanded(child: _dato('ID del sensor', codigo)),
+                    Expanded(
+                        child: _dato('Origen',
+                            corral.enVivo ? 'Nodo en vivo' : 'Simulado')),
+                  ]),
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    Expanded(
+                        child: _dato('Variables medidas',
+                            '${corral.mediciones.length}')),
+                    Expanded(
+                        child: _dato(
+                            'Última lectura',
+                            corral.actualizado == null
+                                ? '—'
+                                : TimeOfDay.fromDateTime(
+                                        corral.actualizado!.toLocal())
+                                    .format(context))),
+                  ]),
+                ]),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ]),
     );
   }
 

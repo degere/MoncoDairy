@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/indices.dart';
 import '../core/theme.dart';
 import '../data/alert_service.dart';
@@ -13,54 +14,71 @@ class AvisosScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<AlertaSalud>>(
-      valueListenable: AlertService.instance.activas,
-      builder: (_, activas, __) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-        children: [
-          const Text('Avisos activos',
-              style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.green)),
-          const SizedBox(height: 8),
-          if (activas.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                  child:
-                      Text('Sin alertas: todos los índices están en rango.')),
-            ),
-          for (final a in activas) ...[
-            _TarjetaAlerta(alerta: a),
-            const SizedBox(height: 10)
-          ],
-          const SizedBox(height: 12),
-          const Text('Resueltas recientemente',
-              style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          FutureBuilder<List<AlertaSalud>>(
-            key: ValueKey(activas.length),
-            future: LocalDb.instance.alertasResueltas(),
-            builder: (_, snap) {
-              final resueltas = snap.data ?? const <AlertaSalud>[];
-              if (resueltas.isEmpty) {
-                return const Text('Todavía no hay alertas resueltas.',
-                    style: TextStyle(fontSize: 12, color: AppColors.textMuted));
-              }
-              return Column(children: [
-                for (final a in resueltas) ...[
-                  _TarjetaAlerta(alerta: a),
-                  const SizedBox(height: 10)
-                ],
-              ]);
-            },
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const TituloPantalla('Avisos activos', subtitulo: 'Se actualizan solos con cada sincronización'),
+      Expanded(
+        child: ValueListenableBuilder<List<AlertaSalud>>(
+          valueListenable: AlertService.instance.activas,
+          builder: (_, activas, __) => ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+            children: [
+              if (activas.isEmpty) const _TodoEnOrden(),
+              for (final a in activas) ...[_TarjetaAlerta(alerta: a), const SizedBox(height: 10)],
+              const SizedBox(height: 8),
+              Text('Resueltas recientemente', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              FutureBuilder<List<AlertaSalud>>(
+                key: ValueKey(activas.length),
+                future: LocalDb.instance.alertasResueltas(),
+                builder: (_, snap) {
+                  final resueltas = snap.data ?? const <AlertaSalud>[];
+                  if (resueltas.isEmpty) {
+                    return Text('Todavía no hay alertas resueltas.', style: Theme.of(context).textTheme.bodySmall);
+                  }
+                  return Column(children: [
+                    for (final a in resueltas) ...[_TarjetaAlerta(alerta: a), const SizedBox(height: 10)],
+                  ]);
+                },
+              ),
+            ],
           ),
-        ],
+        ),
       ),
+    ]);
+  }
+}
+
+class _TodoEnOrden extends StatelessWidget {
+  const _TodoEnOrden();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 32, 16, 24),
+      child: Column(children: [
+        Container(
+          width: 88,
+          height: 88,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.greenSoft),
+          child: const FaIcon(FontAwesomeIcons.check, size: 48, color: AppColors.green),
+        ),
+        const SizedBox(height: 18),
+        Text('Todo en orden', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.text)),
+        const SizedBox(height: 4),
+        Text('Todos los índices de salud están en rango.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted)),
+      ]),
     );
   }
 }
+
+FaIconData _iconoNivel(NivelIndice n) => switch (n) {
+      NivelIndice.optimo => FontAwesomeIcons.circleCheck,
+      NivelIndice.atencion => FontAwesomeIcons.triangleExclamation,
+      _ => FontAwesomeIcons.circleExclamation,
+    };
 
 class _TarjetaAlerta extends StatelessWidget {
   final AlertaSalud alerta;
@@ -68,46 +86,56 @@ class _TarjetaAlerta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = alerta.activa ? colorNivel(alerta.nivel) : AppColors.green;
-    return AppCard(
-      borderColor: alerta.activa ? color : null,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-              child: Text(alerta.titulo,
-                  style: const TextStyle(fontWeight: FontWeight.w600))),
-          const SizedBox(width: 8),
-          alerta.activa
-              ? Pill(textoNivel(alerta.nivel).toUpperCase(),
-                  bg: color.withValues(alpha: 0.15), fg: color)
-              : Pill('RESUELTA ${haceCuanto(alerta.resuelta)}',
-                  bg: AppColors.greenSoft, fg: AppColors.green),
-        ]),
-        const SizedBox(height: 6),
-        Text(alerta.mensaje, style: const TextStyle(fontSize: 13)),
-        if (alerta.activa && alerta.recomendacion.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(alerta.recomendacion,
-              style: TextStyle(
-                  fontSize: 12, color: color, fontWeight: FontWeight.w600)),
-        ],
-        const SizedBox(height: 6),
-        Row(children: [
-          const Icon(Icons.schedule, size: 13, color: AppColors.textMuted),
-          const SizedBox(width: 4),
-          Text('Desde ${haceCuanto(alerta.inicio)}',
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-          if (alerta.activa &&
-              alerta.nivel.index >= NivelIndice.riesgo.index) ...[
-            const SizedBox(width: 10),
-            const Icon(Icons.notifications_active,
-                size: 13, color: AppColors.textMuted),
-            const SizedBox(width: 2),
-            const Text('Notificada',
-                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-          ],
-        ]),
-      ]),
+    final activa = alerta.activa;
+    final color = activa ? colorNivel(alerta.nivel) : AppColors.green;
+    final estado = activa ? textoNivel(alerta.nivel) : 'Resuelta ${haceCuanto(alerta.resuelta)}';
+    return Semantics(
+      container: true,
+      label: '${alerta.titulo}. $estado. ${alerta.mensaje}',
+      child: ExcludeSemantics(
+        child: AppCard(
+          acento: activa ? color : null,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
+              child: FaIcon(activa ? _iconoNivel(alerta.nivel) : FontAwesomeIcons.check, color: Colors.white, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(alerta.titulo, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(alerta.mensaje, style: Theme.of(context).textTheme.bodyMedium),
+                if (activa && alerta.recomendacion.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(alerta.recomendacion, style: TextStyle(fontSize: 14, color: color, fontWeight: FontWeight.w700)),
+                ],
+                const SizedBox(height: 10),
+                Row(children: [
+                  const FaIcon(FontAwesomeIcons.clock, size: 15, color: AppColors.textMuted),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      'Desde ${haceCuanto(alerta.inicio)}'
+                      '${activa && alerta.nivel.index >= NivelIndice.riesgo.index ? ' · notificada' : ''}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  Flexible(
+                    child: Pill(estado,
+                        bg: activa ? color.withValues(alpha: 0.15) : AppColors.greenSoft,
+                        fg: activa ? color : AppColors.green,
+                        icon: activa ? _iconoNivel(alerta.nivel) : FontAwesomeIcons.circleCheck),
+                  ),
+                ]),
+              ]),
+            ),
+          ]),
+        ),
+      ),
     );
   }
 }

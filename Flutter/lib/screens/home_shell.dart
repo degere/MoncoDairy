@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/auth_service.dart';
 import '../core/theme.dart';
 import '../data/alert_service.dart';
@@ -13,7 +14,7 @@ import 'sensores_screen.dart';
 
 class _Pestana {
   final String id;
-  final IconData icono;
+  final FaIconData icono;
   final String nombre;
   final Widget pagina;
   const _Pestana(this.id, this.icono, this.nombre, this.pagina);
@@ -58,19 +59,19 @@ class _HomeShellState extends State<HomeShell> {
   List<_Pestana> _pestanas(SesionUsuario? s) {
     bool puede(String p) => s?.puede(p) ?? false;
     return [
-      _Pestana('corrales', Icons.grid_view_rounded, 'Corrales',
+      _Pestana('corrales', FontAwesomeIcons.tableCellsLarge, 'Corrales',
           CorralesScreen(usuario: widget.usuario)),
       if (puede('recibir_alertas'))
         const _Pestana(
-            'avisos', Icons.warning_amber_rounded, 'Avisos', AvisosScreen()),
+            'avisos', FontAwesomeIcons.triangleExclamation, 'Avisos', AvisosScreen()),
       if (puede('ver_indices'))
         const _Pestana(
-            'sensores', Icons.thermostat_rounded, 'Sensores', SensoresScreen()),
+            'sensores', FontAwesomeIcons.temperatureHalf, 'Sensores', SensoresScreen()),
       if (puede('ver_indices'))
         const _Pestana(
-            'historial', Icons.history_rounded, 'Historial', HistorialScreen()),
+            'historial', FontAwesomeIcons.clockRotateLeft, 'Historial', HistorialScreen()),
       const _Pestana(
-          'ajustes', Icons.settings_rounded, 'Ajustes', AjustesScreen()),
+          'ajustes', FontAwesomeIcons.gear, 'Ajustes', AjustesScreen()),
     ];
   }
 
@@ -98,40 +99,51 @@ class _HomeShellState extends State<HomeShell> {
                       children: [for (final p in pestanas) p.pagina])),
             ]),
           ),
-          bottomNavigationBar: Container(
-            decoration: const BoxDecoration(
+          bottomNavigationBar: SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+              decoration: BoxDecoration(
                 color: Colors.white,
-                border: Border(top: BorderSide(color: AppColors.border))),
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-            child: SafeArea(
-              top: false,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 18, offset: const Offset(0, -4))],
+              ),
               child: Row(
                 children: List.generate(pestanas.length, (i) {
                   final sel = i == index;
                   return Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _actual = pestanas[i].id),
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        decoration: BoxDecoration(
-                          color: sel ? AppColors.green : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
+                    child: Semantics(
+                      button: true,
+                      selected: sel,
+                      label: pestanas[i].nombre,
+                      child: ExcludeSemantics(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => setState(() => _actual = pestanas[i].id),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            constraints: const BoxConstraints(minHeight: 60),
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            decoration: BoxDecoration(
+                              color: sel ? AppColors.green : Colors.transparent,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+                              FaIcon(pestanas[i].icono, color: sel ? Colors.white : AppColors.textMuted, size: 24),
+                              const SizedBox(height: 2),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(pestanas[i].nombre,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                                      color: sel ? Colors.white : AppColors.textMuted,
+                                    )),
+                              ),
+                            ]),
+                          ),
                         ),
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          Icon(pestanas[i].icono,
-                              color: sel ? Colors.white : AppColors.textMuted,
-                              size: 22),
-                          const SizedBox(height: 2),
-                          Text(pestanas[i].nombre,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color: sel
-                                      ? Colors.white
-                                      : AppColors.textMuted)),
-                        ]),
                       ),
                     ),
                   );

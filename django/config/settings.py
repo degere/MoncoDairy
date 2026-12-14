@@ -183,7 +183,10 @@ REST_FRAMEWORK = {
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=12),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    # Sesión del teléfono: cada renovación entrega un refresh nuevo con el plazo completo,
+    # así que solo vence tras JWT_REFRESH_DIAS días SIN abrir la app (180 por defecto).
+    # Desactivar al usuario en Django la corta de inmediato (el refresh revisa que siga activo).
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=env.int('JWT_REFRESH_DIAS', default=180)),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),

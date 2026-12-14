@@ -279,7 +279,16 @@ class AuthService {
 
   /// Renueva los tokens JWT con Django. Si funciona, Django confirmó que la cuenta
   /// sigue activa, así que también se renueva el plazo para entrar solo con PIN.
-  Future<bool> refrescarTokens() async {
+  ///
+  /// Una sola renovación a la vez: Django invalida el token usado (rotación), así que dos
+  /// renovaciones simultáneas (sincronización + Ajustes, por ejemplo) hacían que la segunda
+  /// fallara con 401. Las llamadas que llegan mientras hay una en curso esperan su resultado.
+  Future<bool> refrescarTokens() =>
+      _renovacionEnCurso ??= _renovarTokens().whenComplete(() => _renovacionEnCurso = null);
+
+  Future<bool>? _renovacionEnCurso;
+
+  Future<bool> _renovarTokens() async {
     final sesion = await sesionGuardada();
     if (sesion == null || sesion.refreshToken.isEmpty) return false;
     try {

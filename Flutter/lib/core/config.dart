@@ -31,5 +31,8 @@ class AppConfig {
   static const maxIntentosPin = 5;
 
   /// Días que se puede entrar solo con PIN antes de exigir de nuevo Google (con internet).
-  static const maxDiasSinGoogle = 30;
+  /// Se cuentan desde la última vez que Django confirmó la cuenta (cada renovación del
+  /// token con internet reinicia el plazo), así que con uso normal no vence nunca.
+  /// Debe ser igual o menor que JWT_REFRESH_DIAS de Django.
+  static const maxDiasSinGoogle = 180;
 }

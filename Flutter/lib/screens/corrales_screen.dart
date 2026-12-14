@@ -52,6 +52,18 @@ class CorralesScreen extends StatelessWidget {
               key: ValueKey(version),
               future: Repository.instance.getCorrales(),
               builder: (context, snap) {
+                // Antes un error dejaba la rueda girando para siempre: ahora se muestra.
+                if (snap.hasError) {
+                  debugPrint('[CORRALES] ${snap.error}\n${snap.stackTrace}');
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('No se pudieron leer los corrales guardados:\n${snap.error}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: AppColors.red)),
+                    ),
+                  );
+                }
                 if (!snap.hasData)
                   return const Center(child: CircularProgressIndicator());
                 // RBAC: el corral de partos solo con ver_maternidad.

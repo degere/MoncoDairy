@@ -142,11 +142,19 @@ class AuthService {
   bool puede(String permiso) => sesion.value?.puede(permiso) ?? false;
 
   // ------------------------------------------------------------ estado
+  /// Última sesión leída del almacenamiento, para no avisar cambios que no existen.
+  String? _sesionLeida;
+
   Future<SesionUsuario?> sesionGuardada() async {
     final raw = await _storage.read(key: _kSesion);
     if (raw == null) return null;
+    // Si nada cambió se devuelve el mismo objeto SIN notificar. Antes cada lectura creaba
+    // una sesión nueva y avisaba a la interfaz: la pantalla se reconstruía, volvía a leer la
+    // sesión y así sin fin (la lista de corrales quedaba cargando para siempre).
+    if (raw == _sesionLeida && sesion.value != null) return sesion.value;
     try {
       final s = SesionUsuario.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      _sesionLeida = raw;
       sesion.value = s;
       return s;
     } catch (_) {
@@ -155,7 +163,9 @@ class AuthService {
   }
 
   Future<void> _guardarSesion(SesionUsuario s) async {
-    await _storage.write(key: _kSesion, value: jsonEncode(s.toJson()));
+    final raw = jsonEncode(s.toJson());
+    await _storage.write(key: _kSesion, value: raw);
+    _sesionLeida = raw;
     sesion.value = s;
   }
 
@@ -382,6 +392,7 @@ class AuthService {
       } catch (_) {}
     }
     await _borrarTodo();
+    _sesionLeida = null;
     sesion.value = null;
     SyncService.instance.detener();
     await cancelarTareaSegundoPlano();

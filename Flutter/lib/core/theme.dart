@@ -1,34 +1,42 @@
 import 'package:flutter/material.dart';
 
-/// Paleta original de la app. Se agregan solo [greenDeep] (el mismo verde, más oscuro, para
-/// degradados) y [orangeDark] (mismo naranja, más oscuro, para que el texto cumpla contraste).
+/// Paleta de la app, estilo campo: verde pasto, sol, tierra y cielo sobre un fondo crema.
 class AppColors {
-  static const green = Color(0xFF1B5E20);
-  static const greenDeep = Color(0xFF0F3D14);
-  static const greenLight = Color(0xFF66BB6A);
-  static const greenSoft = Color(0xFFE3F1E4);
-  static const bg = Color(0xFFF8F5EC);
+  static const green = Color(0xFF1F8A4C);
+  static const greenDeep = Color(0xFF146B39);
+  static const greenLight = Color(0xFF4FB26F);
+  static const greenSoft = Color(0xFFDDF1E2);
+  static const bg = Color(0xFFF7F4E9);
   static const card = Colors.white;
   static const red = Color(0xFFC62828);
-  static const redSoft = Color(0xFFFBD5D5);
+  static const redSoft = Color(0xFFFDE8E8);
   static const orange = Color(0xFFF5A623);
   static const orangeDark = Color(0xFF8A5300);
-  static const orangeSoft = Color(0xFFFFF4D6);
+  static const orangeSoft = Color(0xFFFFF1D6);
   static const blue = Color(0xFF1976D2);
   static const blueSoft = Color(0xFFDCEBFA);
-  static const text = Color(0xFF1F1F1F);
-  static const textMuted = Color(0xFF555555);
-  static const border = Color(0xFFE4DFD0);
+  static const sun = Color(0xFFF6C445);
+  static const sunSoft = Color(0xFFFFF0C2);
+  static const soil = Color(0xFF8A5A33);
+  static const soilSoft = Color(0xFFF1E3D3);
+  static const sky = Color(0xFFD6EEF7);
+  static const skyDeep = Color(0xFF3A9BC4);
+  static const text = Color(0xFF1F2A1E);
+  static const textMuted = Color(0xFF5B6657);
+  static const border = Color(0xFFE8E2CF);
 }
 
 /// Alto mínimo táctil: 56 px (suficiente para usar con guantes).
 const double kAltoTactil = 56;
 
+/// Cifra principal de una tarjeta (temperatura, humedad): grande y legible a distancia.
+const TextStyle kEstiloCifra = TextStyle(fontSize: 34, fontWeight: FontWeight.w800, height: 1.05, color: AppColors.text);
+
 /// Degradado de marca (mismo verde de siempre, de claro a oscuro).
 const kDegradadoMarca = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: [AppColors.green, AppColors.greenDeep],
+  colors: [AppColors.green, AppColors.green],
 );
 
 ThemeData buildTheme() {
@@ -63,11 +71,10 @@ ThemeData buildTheme() {
       style: ElevatedButton.styleFrom(
         backgroundColor: AppColors.green,
         foregroundColor: Colors.white,
-        elevation: 3,
-        shadowColor: AppColors.green.withValues(alpha: 0.4),
+        elevation: 0,
         minimumSize: const Size.fromHeight(kAltoTactil),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: 0.2),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(

@@ -22,19 +22,48 @@ class _HistorialScreenState extends State<HistorialScreen> {
       const TituloPantalla('Historial de avisos'),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-        child: Wrap(
-          spacing: 8,
-          children: List.generate(_filtros.length, (i) {
-            return ChoiceChip(
-              label: Text(_filtros[i]),
-              selected: _filtro == i,
-              selectedColor: AppColors.green,
-              labelStyle: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _filtro == i ? Colors.white : AppColors.text),
-              avatar: _filtro == i ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
-              showCheckmark: false,
-              onSelected: (_) => setState(() => _filtro = i),
-            );
-          }),
+        child: Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: List.generate(_filtros.length, (i) {
+              final activo = _filtro == i;
+              return Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: activo,
+                  label: 'Filtrar: ${_filtros[i]}',
+                  child: ExcludeSemantics(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _filtro = i),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: activo ? AppColors.green : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          _filtros[i],
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: activo ? Colors.white : AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
         ),
       ),
       Expanded(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
 import '../widgets/common.dart';
@@ -48,31 +49,32 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Column(
           children: [
             EncabezadoMarca(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 36),
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 64),
               child: SafeArea(
                 bottom: false,
                 child: SizedBox(
                   width: double.infinity,
                   child: Column(children: [
-                  const SizedBox(height: 28),
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white,
-                      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 18, offset: const Offset(0, 8))],
+                    const SizedBox(height: 36),
+                    Container(
+                      width: 92,
+                      height: 92,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 8))],
+                      ),
+                      child: const FaIcon(FontAwesomeIcons.tractor, size: 44, color: AppColors.green),
                     ),
-                    child: const Icon(Icons.agriculture, size: 54, color: AppColors.green),
-                  ),
-                  const SizedBox(height: 16),
-                  Semantics(
-                    header: true,
-                    child: const Text('MoncoDairy Sense',
-                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
-                  ),
-                  const SizedBox(height: 2),
-                  const Text('Monitor de sensores', style: TextStyle(color: Color(0xFFD7EAD8), fontSize: 16)),
+                    const SizedBox(height: 18),
+                    Semantics(
+                      header: true,
+                      child: const Text('MoncoDairy Sense',
+                          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: Colors.white)),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text('Monitor de camas calientes', style: TextStyle(color: Color(0xE6FFFFFF), fontSize: 16)),
                   ]),
                 ),
               ),
@@ -80,12 +82,17 @@ class _LoginScreenState extends State<LoginScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text('Iniciar sesión', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text)),
+                  const SizedBox(height: 4),
+                  const Text('Entra con tu correo y tu PIN de 6 dígitos.', style: TextStyle(fontSize: 15, color: AppColors.textMuted)),
+                  const SizedBox(height: 18),
                   TextField(
                     controller: _userCtrl,
                     textInputAction: TextInputAction.next,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: _decoration('Correo electrónico', Icons.person_outline),
+                    decoration: _decoration('Correo electrónico', FontAwesomeIcons.envelope),
                   ),
                   const SizedBox(height: 14),
                   TextField(
@@ -94,7 +101,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     keyboardType: TextInputType.number,
                     maxLength: 6,
                     onChanged: (_) => setState(() {}),
-                    decoration: _decoration('PIN de 6 dígitos', Icons.lock_outline).copyWith(counterText: ''),
+                    decoration: _decoration('PIN de 6 dígitos', FontAwesomeIcons.lock).copyWith(counterText: ''),
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -104,12 +111,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       return AnimatedContainer(
                         duration: const Duration(milliseconds: 150),
                         margin: const EdgeInsets.symmetric(horizontal: 5),
-                        width: 16,
-                        height: 16,
+                        width: 13,
+                        height: 13,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: lleno ? AppColors.green : Colors.transparent,
-                          border: Border.all(color: lleno ? AppColors.green : const Color(0xFFB9B39E), width: 1.5),
+                          color: lleno ? AppColors.green : AppColors.sun.withValues(alpha: 0.45),
                         ),
                       );
                     }),
@@ -120,22 +126,24 @@ class _LoginScreenState extends State<LoginScreen> {
                       liveRegion: true,
                       child: Container(
                         padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: AppColors.redSoft, borderRadius: BorderRadius.circular(14)),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          const Icon(Icons.error, color: AppColors.red, size: 22),
+                          const FaIcon(FontAwesomeIcons.circleExclamation, color: AppColors.red, size: 20),
                           const SizedBox(width: 8),
                           Expanded(child: Text(_error!, style: const TextStyle(color: AppColors.red, fontSize: 15, fontWeight: FontWeight.w700))),
                         ]),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
                   ElevatedButton(
                     onPressed: _loading ? null : _entrar,
                     child: _loading
                         ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('ENTRAR'),
+                        : const Text('Entrar'),
                   ),
+                  const SizedBox(height: 26),
+                  const Center(child: Text('Agrícola Moncopulli S.A.', style: TextStyle(color: AppColors.textMuted, fontSize: 14))),
                 ],
               ),
             ),
@@ -145,12 +153,12 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  InputDecoration _decoration(String label, IconData icon) {
+  InputDecoration _decoration(String label, FaIconData icon) {
     final borde = OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: AppColors.border));
     return InputDecoration(
       labelText: label,
       floatingLabelStyle: const TextStyle(fontSize: 16, color: AppColors.green, fontWeight: FontWeight.w700),
-      suffixIcon: Icon(icon, size: 24),
+      suffixIcon: SizedBox(width: 52, child: Center(child: FaIcon(icon, size: 20, color: AppColors.textMuted))),
       filled: true,
       fillColor: Colors.white,
       border: borde,

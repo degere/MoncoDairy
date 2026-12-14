@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
@@ -47,7 +48,7 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
     return Scaffold(
       body: Column(children: [
         EncabezadoMarca(
-          padding: const EdgeInsets.fromLTRB(8, 8, 20, 20),
+          padding: const EdgeInsets.fromLTRB(8, 8, 20, 30),
           child: SafeArea(
             bottom: false,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -55,12 +56,12 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                 IconButton(
                   tooltip: 'Volver',
                   onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back, color: Colors.white, size: 26),
+                  icon: const FaIcon(FontAwesomeIcons.arrowLeft, color: Colors.white, size: 26),
                 ),
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(corral.nombre, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+                    child: Text(corral.nombre, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white)),
                   ),
                 ),
                 OnlineBadge(enLinea: corral.enVivo && !error, sobreOscuro: true),
@@ -68,7 +69,7 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
               Padding(
                 padding: const EdgeInsets.only(left: 12, top: 4),
                 child: Text('${corral.descripcion} · $estadoDatos',
-                    style: const TextStyle(fontSize: 14, color: Color(0xFFD7EAD8))),
+                    style: const TextStyle(fontSize: 14, color: Color(0xE6FFFFFF))),
               ),
             ]),
           ),
@@ -84,7 +85,7 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                   borderWidth: 1.5,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     const Row(children: [
-                      Icon(Icons.error, color: AppColors.red, size: 26),
+                      FaIcon(FontAwesomeIcons.circleExclamation, color: AppColors.red, size: 26),
                       SizedBox(width: 8),
                       Expanded(
                           child: Text('Humedad muy alta',
@@ -100,30 +101,31 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                 const SizedBox(height: 14),
               ],
               _MedidaCard(
-                icono: Icons.water_drop,
+                icono: FontAwesomeIcons.droplet,
                 titulo: 'Humedad de la paja',
-                estado: NivelPill(nivel),
-                gauge: GaugeCircular(
-                    valor: corral.humedad, color: nivelColor(nivel), texto: '${corral.humedad.toStringAsFixed(0)}%', tamano: 96),
+                fondo: nivelCardColor(nivel),
+                sobre: nivelCardTexto(nivel),
+                estado: Pill(nivelEtiqueta(nivel), bg: Colors.white, fg: nivelTexto(nivel), icon: nivelIcono(nivel)),
+                valor: corral.humedad,
+                texto: '${corral.humedad.toStringAsFixed(0)}%',
                 detalle: 'Normal hasta 60%',
               ),
               const SizedBox(height: 14),
               _MedidaCard(
-                icono: Icons.thermostat,
+                icono: FontAwesomeIcons.temperatureHalf,
                 titulo: 'Temperatura',
+                fondo: AppColors.skyDeep,
+                sobre: Colors.white,
                 estado: corral.temperaturaBaja
-                    ? const Pill('Baja', bg: AppColors.blueSoft, fg: AppColors.blue, icon: Icons.arrow_downward)
-                    : const Pill('Normal', bg: AppColors.greenSoft, fg: AppColors.green, icon: Icons.check_circle),
-                gauge: GaugeCircular(
-                    valor: (corral.temperatura / 30 * 100),
-                    color: AppColors.blue,
-                    texto: '${corral.temperatura.toStringAsFixed(0)}°',
-                    tamano: 96),
+                    ? const Pill('Baja', bg: Colors.white, fg: AppColors.blue, icon: FontAwesomeIcons.arrowDown)
+                    : const Pill('Normal', bg: Colors.white, fg: AppColors.green, icon: FontAwesomeIcons.circleCheck),
+                valor: (corral.temperatura / 30 * 100),
+                texto: '${corral.temperatura.toStringAsFixed(0)}°',
                 detalle: 'Rango óptimo: 12 a 18 °C',
               ),
               const SizedBox(height: 18),
               ElevatedButton.icon(
-                icon: const Icon(Icons.show_chart, size: 24),
+                icon: const FaIcon(FontAwesomeIcons.chartLine, size: 22),
                 label: const Text('Ver detalle del sensor'),
                 onPressed: () =>
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => SensorDetailScreen(corral: corral))),
@@ -136,47 +138,82 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
   }
 }
 
+/// Tarjeta sólida de una medida (humedad o temperatura) con medidor circular a la izquierda.
 class _MedidaCard extends StatelessWidget {
-  final IconData icono;
+  final FaIconData icono;
   final String titulo;
+  final Color fondo;
+  final Color sobre;
   final Widget estado;
-  final Widget gauge;
+  final double valor;
+  final String texto;
   final String detalle;
 
   const _MedidaCard({
     required this.icono,
     required this.titulo,
+    required this.fondo,
+    required this.sobre,
     required this.estado,
-    required this.gauge,
+    required this.valor,
+    required this.texto,
     required this.detalle,
   });
 
   @override
   Widget build(BuildContext context) {
-    final textos = Theme.of(context).textTheme;
+    const radio = BorderRadius.all(Radius.circular(26));
     return Semantics(
       container: true,
       label: '$titulo. $detalle.',
       child: ExcludeSemantics(
-        child: AppCard(
-          padding: const EdgeInsets.all(16),
-          child: Row(children: [
-            gauge,
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(icono, size: 22, color: AppColors.blue),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(titulo, style: textos.titleMedium)),
+        child: Container(
+          decoration: BoxDecoration(
+            color: fondo,
+            borderRadius: radio,
+            boxShadow: [BoxShadow(color: fondo.withValues(alpha: 0.30), blurRadius: 16, offset: const Offset(0, 8))],
+          ),
+          child: ClipRRect(
+            borderRadius: radio,
+            child: Stack(children: [
+              Positioned(
+                right: -40,
+                bottom: -50,
+                child: Container(
+                  width: 180,
+                  height: 180,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: sobre.withValues(alpha: 0.10)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Row(children: [
+                  GaugeCircular(
+                    valor: valor,
+                    color: sobre,
+                    trackColor: sobre.withValues(alpha: 0.25),
+                    textColor: sobre,
+                    texto: texto,
+                    tamano: 100,
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        FaIcon(icono, size: 20, color: sobre),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(titulo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: sobre))),
+                      ]),
+                      const SizedBox(height: 10),
+                      estado,
+                      const SizedBox(height: 10),
+                      Text(detalle, style: TextStyle(fontSize: 14.5, color: sobre.withValues(alpha: 0.92))),
+                    ]),
+                  ),
                 ]),
-                const SizedBox(height: 8),
-                estado,
-                const SizedBox(height: 8),
-                Text(detalle, style: textos.bodySmall),
-              ]),
-            ),
-          ]),
+              ),
+            ]),
+          ),
         ),
       ),
     );

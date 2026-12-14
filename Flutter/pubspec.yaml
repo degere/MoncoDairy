@@ -10,6 +10,7 @@ dependencies:
   http: ^1.2.0
   flutter:
     sdk: flutter
+  font_awesome_flutter: ^11.0.0
   # Cuando conectes el backend, agrega:
   # dio: ^5.4.0                    # HTTP hacia Django REST
   # drift: ^2.18.0 / sqflite       # cache offline local

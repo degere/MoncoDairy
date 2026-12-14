@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
@@ -58,12 +59,19 @@ class _AvisosScreenState extends State<AvisosScreen> {
               if (pendientes.isEmpty) {
                 return ListView(children: [
                   Padding(
-                    padding: const EdgeInsets.all(32),
+                    padding: const EdgeInsets.fromLTRB(32, 80, 32, 32),
                     child: Column(children: [
-                      const Icon(Icons.check_circle, size: 60, color: AppColors.green),
-                      const SizedBox(height: 12),
-                      Text('Todo en orden', style: Theme.of(context).textTheme.titleLarge),
-                      Text('No hay avisos pendientes.', style: Theme.of(context).textTheme.bodyLarge),
+                      Container(
+                        width: 88,
+                        height: 88,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.greenSoft),
+                        child: const FaIcon(FontAwesomeIcons.check, size: 48, color: AppColors.green),
+                      ),
+                      const SizedBox(height: 18),
+                      Text('Todo en orden', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.text)),
+                      const SizedBox(height: 4),
+                      Text('No hay avisos pendientes.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted)),
                     ]),
                   ),
                 ]);

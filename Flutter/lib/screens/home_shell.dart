@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import 'avisos_screen.dart';
 import 'corrales_screen.dart';
@@ -17,10 +18,10 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
   static const _tabs = [
-    (Icons.grid_view_rounded, 'Corrales'),
-    (Icons.warning_amber_rounded, 'Avisos'),
-    (Icons.thermostat_rounded, 'Sensores'),
-    (Icons.history_rounded, 'Historial'),
+    (FontAwesomeIcons.tableCellsLarge, 'Corrales'),
+    (FontAwesomeIcons.triangleExclamation, 'Avisos'),
+    (FontAwesomeIcons.temperatureHalf, 'Sensores'),
+    (FontAwesomeIcons.clockRotateLeft, 'Historial'),
   ];
 
   @override
@@ -37,13 +38,8 @@ class _HomeShellState extends State<HomeShell> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
-          margin: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [BoxShadow(color: AppColors.green.withValues(alpha: 0.18), blurRadius: 18, offset: const Offset(0, 6))],
-          ),
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: const BorderRadius.vertical(top: Radius.circular(28)), boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 18, offset: const Offset(0, -4))]),
           child: Row(
             children: List.generate(_tabs.length, (i) {
               final sel = i == _index;
@@ -62,11 +58,11 @@ class _HomeShellState extends State<HomeShell> {
                         margin: const EdgeInsets.symmetric(horizontal: 2),
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         decoration: BoxDecoration(
-                          gradient: sel ? kDegradadoMarca : null,
+                          color: sel ? AppColors.green : Colors.transparent,
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                          Icon(_tabs[i].$1, color: sel ? Colors.white : AppColors.textMuted, size: 26),
+                          FaIcon(_tabs[i].$1, color: sel ? Colors.white : AppColors.textMuted, size: 26),
                           const SizedBox(height: 2),
                           FittedBox(
                             fit: BoxFit.scaleDown,

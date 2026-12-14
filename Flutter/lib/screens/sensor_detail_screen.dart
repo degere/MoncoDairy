@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
@@ -32,7 +33,7 @@ class SensorDetailScreen extends StatelessWidget {
                 IconButton(
                   tooltip: 'Volver',
                   onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back, color: Colors.white, size: 26),
+                  icon: const FaIcon(FontAwesomeIcons.arrowLeft, color: Colors.white, size: 26),
                 ),
                 Expanded(
                   child: Semantics(
@@ -46,7 +47,7 @@ class SensorDetailScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: 12, top: 4),
                 child: Text('${corral.nombre} · ${corral.descripcion}',
-                    style: const TextStyle(fontSize: 14, color: Color(0xFFD7EAD8))),
+                    style: const TextStyle(fontSize: 14, color: Color(0xE6FFFFFF))),
               ),
             ]),
           ),
@@ -68,7 +69,7 @@ class SensorDetailScreen extends StatelessWidget {
                       NivelPill(nivel),
                       const SizedBox(height: 8),
                       Row(children: [
-                        const Icon(Icons.schedule, size: 18, color: AppColors.textMuted),
+                        const FaIcon(FontAwesomeIcons.clock, size: 18, color: AppColors.textMuted),
                         const SizedBox(width: 5),
                         Flexible(child: Text('Última lectura: $ultima', style: textos.bodySmall)),
                       ]),
@@ -105,13 +106,13 @@ class SensorDetailScreen extends StatelessWidget {
               AppCard(
                 child: Column(children: [
                   Row(children: [
-                    Expanded(child: _dato(context, Icons.tag, 'ID del sensor', codigo)),
-                    Expanded(child: _dato(context, Icons.memory, 'Dispositivo', corral.dispositivo ?? 'No disponible')),
+                    Expanded(child: _dato(context, FontAwesomeIcons.hashtag, 'ID del sensor', codigo)),
+                    Expanded(child: _dato(context, FontAwesomeIcons.microchip, 'Dispositivo', corral.dispositivo ?? 'No disponible')),
                   ]),
                   const SizedBox(height: 14),
                   Row(children: [
-                    Expanded(child: _dato(context, Icons.sensors, 'Estado de datos', corral.enVivo ? 'En vivo' : 'Sin datos recientes')),
-                    Expanded(child: _dato(context, Icons.schedule, 'Última lectura', ultima)),
+                    Expanded(child: _dato(context, FontAwesomeIcons.towerBroadcast, 'Estado de datos', corral.enVivo ? 'En vivo' : 'Sin datos recientes')),
+                    Expanded(child: _dato(context, FontAwesomeIcons.clock, 'Última lectura', ultima)),
                   ]),
                 ]),
               ),
@@ -122,9 +123,9 @@ class SensorDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _dato(BuildContext context, IconData icono, String label, String valor) =>
+  Widget _dato(BuildContext context, FaIconData icono, String label, String valor) =>
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icono, size: 20, color: AppColors.green),
+        FaIcon(icono, size: 20, color: AppColors.green),
         const SizedBox(width: 8),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

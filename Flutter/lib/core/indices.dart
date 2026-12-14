@@ -27,6 +27,7 @@ const variablesSensor = <String, VariableSensor>{
   'viento_ms': VariableSensor('viento_ms', 'Velocidad del aire', 'm/s'),
   'humedad_cama_pct': VariableSensor('humedad_cama_pct', 'Humedad de la cama (paja)', '%'),
   'temperatura_cama_c': VariableSensor('temperatura_cama_c', 'Temperatura de la cama', '°C'),
+  'humedad_suelo_pct': VariableSensor('humedad_suelo_pct', 'Humedad del suelo del corral (sensor de agua)', '%'),
 };
 
 enum NivelIndice { optimo, atencion, riesgo, peligro }
@@ -65,6 +66,11 @@ class IndicePendiente {
 const edadDiasPorDefecto = 14; // ternerera de neonatos (< 3 semanas)
 const tempCriticaSuperior = 26.0;
 
+/// Límites de Atterberg del suelo del corral, en % de agua sobre masa seca (ASTM D4318).
+/// VALORES PROVISORIOS (arcilla de baja plasticidad típica): reemplazar por el ensayo de
+/// laboratorio del suelo real. Espejo de LIMITE_LIQUIDO_PCT / LIMITE_PLASTICO_PCT en Django.
+const limiteLiquidoPct = 40.0;
+const limitePlasticoPct = 20.0;
 // ------------------------------------------------------------------ fórmulas
 /// ITH, ecuación NRC (1971).
 double calcularIth(double t, double hr) =>
@@ -361,6 +367,48 @@ ResultadoIndice _estadoCama(Map<String, double> m, int edad, int? hora) {
   );
 }
 
+/// Índice de barro: índice de liquidez de Atterberg, IL = (w − LP) / (LL − LP), con w la
+/// humedad del suelo que entrega el sensor de agua (humedad_suelo_pct, % sobre masa seca).
+/// IL < 0: suelo semisólido; 0–1: plástico (barro); ≥ 1: sobre el límite líquido (lodo fluido).
+ResultadoIndice _barro(Map<String, double> m, int edad, int? hora) {
+  final w = m['humedad_suelo_pct']!;
+  const ip = limiteLiquidoPct - limitePlasticoPct;
+  final il = (w - limitePlasticoPct) / ip;
+  final (nivel, msg, rec) = il >= 1.0
+      ? (
+          NivelIndice.peligro,
+          'Barro líquido: la humedad del suelo supera el límite líquido (${limiteLiquidoPct.toStringAsFixed(0)} %).',
+          'Sacar a los terneros de la zona, drenar y reponer material firme (grava o paja seca).'
+        )
+      : il >= 0.5
+          ? (
+              NivelIndice.riesgo,
+              'Barro: el suelo está muy blando (índice de liquidez ≥ 0,5).',
+              'Drenar el corral y cubrir con cama seca o material firme.'
+            )
+          : il >= 0.25
+              ? (
+                  NivelIndice.atencion,
+                  'Suelo blando: empieza a formarse barro (índice de liquidez ≥ 0,25).',
+                  'Revisar drenaje y bebederos; agregar cama seca en la zona húmeda.'
+                )
+              : (NivelIndice.optimo, 'Suelo firme.', '');
+  return ResultadoIndice(
+    id: 'barro',
+    nombre: 'Índice de barro (límites de Atterberg)',
+    valor: il,
+    unidad: '',
+    nivel: nivel,
+    mensaje: msg,
+    recomendacion: rec,
+    fuente: 'Atterberg (1911); ASTM D4318. Cortes 0,25 / 0,5 / 1,0: decisión del proyecto',
+    factores: [
+      'Humedad del suelo ${w.toStringAsFixed(1)} %',
+      'Límite plástico ${limitePlasticoPct.toStringAsFixed(0)} % · límite líquido ${limiteLiquidoPct.toStringAsFixed(0)} % · IP ${ip.toStringAsFixed(0)}',
+    ],
+  );
+}
+
 typedef _FnIndice = ResultadoIndice Function(
     Map<String, double>, int edadDias, int? horaLocal);
 
@@ -383,6 +431,7 @@ const _indices = <_DefIndice>[
   _DefIndice('confort_acustico', 'Confort acústico', ['ruido_db'], _acustico),
   _DefIndice('iluminacion', 'Iluminación', ['luz_pct'], _iluminacion),
   _DefIndice('estado_cama', 'Estado de la cama (camas calientes)', ['humedad_cama_pct'], _estadoCama),
+  _DefIndice('barro', 'Índice de barro (límites de Atterberg)', ['humedad_suelo_pct'], _barro),
 ];
 
 /// Solo los índices cuyos sensores están presentes.

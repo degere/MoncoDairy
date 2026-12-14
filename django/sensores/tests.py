@@ -1,6 +1,6 @@
 from unittest.mock import patch
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -778,6 +778,62 @@ class EstadoCamaTests(TestCase):
         niveles = {v: {i["id"]: i["nivel"] for i in calcular_indices({"humedad_cama_pct": v})}["estado_cama"]
                    for v in (50, 65, 80)}
         self.assertEqual(niveles, {50: "OPTIMO", 65: "ATENCION", 80: "RIESGO"})
+
+
+@override_settings(IOT_API_KEY="clave-de-prueba-iot")
+class IngestaIoTAutorizacionTests(TestCase):
+    """/api/iot/ingesta/: solo dispositivos con X-API-Key o usuarios ADMINISTRADOR/VETERINARIO."""
+
+    URL = "/api/iot/ingesta/"
+
+    def setUp(self):
+        cache.clear()
+        self.sensor = Sensor.objects.create(ubicacion="Ternerera Corral 1", tipo="TEMPERATURA", estado="ACTIVO")
+        self.cuerpo = {"sensor_id": self.sensor.id, "valor": 15.0, "unidad": "°C"}
+        self.cliente = APIClient()
+
+    def test_sin_credenciales_se_rechaza(self):
+        resp = self.cliente.post(self.URL, self.cuerpo, format="json")
+        self.assertIn(resp.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN])
+
+    def test_clave_incorrecta_se_rechaza(self):
+        resp = self.cliente.post(self.URL, self.cuerpo, format="json", HTTP_X_API_KEY="otra-clave")
+        self.assertIn(resp.status_code, [status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN])
+
+    @patch("sensores.firebase_service.FirebaseService.publicar_telemetria", return_value={"id": "-Mock"})
+    @patch("sensores.firebase_service.FirebaseService.publicar_alerta", return_value="-MockAlert")
+    @patch("sensores.firebase_service.FirebaseService.obtener_ultima_lectura", return_value=MOCK_TELEMETRIA_RECORDS[0])
+    def test_dispositivo_con_clave_correcta_puede_enviar(self, _m1, _m2, _m3):
+        resp = self.cliente.post(self.URL, self.cuerpo, format="json", HTTP_X_API_KEY="clave-de-prueba-iot")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+
+    def test_sensor_inactivo_no_acepta_lecturas(self):
+        inactivo = Sensor.objects.create(ubicacion="Ternerera Corral 2", tipo="TEMPERATURA", estado="INACTIVO")
+        resp = self.cliente.post(
+            self.URL, {**self.cuerpo, "sensor_id": inactivo.id}, format="json", HTTP_X_API_KEY="clave-de-prueba-iot")
+        self.assertEqual(resp.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_unidad_distinta_a_la_del_sensor_se_rechaza(self):
+        resp = self.cliente.post(
+            self.URL, {**self.cuerpo, "unidad": "%"}, format="json", HTTP_X_API_KEY="clave-de-prueba-iot")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+class IndiceBarroTests(TestCase):
+    """Índice de liquidez de Atterberg: solo existe con el sensor de agua del suelo."""
+
+    def test_barro_espera_el_sensor_de_agua(self):
+        ids = {i["id"] for i in calcular_indices({"temperatura_c": 15, "humedad_pct": 70})}
+        self.assertNotIn("barro", ids)
+        pendientes = {p["id"]: p["faltan"] for p in indices_pendientes({"temperatura_c": 15})}
+        self.assertEqual(pendientes["barro"], ["humedad_suelo_pct"])
+
+    def test_barro_niveles_segun_limites_de_atterberg(self):
+        # LL = 40 %, LP = 20 %: IL = (w - 20) / 20
+        niveles = {w: {i["id"]: i for i in calcular_indices({"humedad_suelo_pct": w})}["barro"]
+                   for w in (18, 26, 32, 45)}
+        self.assertEqual({w: r["nivel"] for w, r in niveles.items()},
+                         {18: "OPTIMO", 26: "ATENCION", 32: "RIESGO", 45: "PELIGRO"})
+        self.assertAlmostEqual(niveles[32]["valor"], 0.6, places=2)
 
 
 class ReportesAmbientalesTests(TestCase):

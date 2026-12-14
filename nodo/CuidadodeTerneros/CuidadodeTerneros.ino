@@ -23,6 +23,11 @@
 
 #define ARCHIVO_RELOJ "/reloj.bin"
 
+// El ESP8266 tiene una sola entrada analogica: dos sensores no pueden compartir el mismo pin.
+static_assert(!(USAR_HUMEDAD_SUELO && USAR_LDR && SUELO_PIN == LDR_PIN),
+              "El sensor de suelo y el LDR usan el mismo pin analogico: desactiva uno o usa un ADC externo");
+static_assert(SUELO_RAW_1 != SUELO_RAW_2, "Calibracion del suelo invalida: SUELO_RAW_1 y SUELO_RAW_2 deben ser distintos");
+
 FirebaseData fbdo;
 FirebaseAuth auth;
 FirebaseConfig config;
@@ -38,6 +43,9 @@ void crearSensores() {
 #endif
 #if USAR_LDR
   sensores[nSensores++] = new SensorLDR(LDR_PIN, LDR_INVERTIDO);
+#endif
+#if USAR_HUMEDAD_SUELO
+  sensores[nSensores++] = new SensorHumedadSuelo(SUELO_PIN);
 #endif
 #if USAR_ANALOGICO_EXTRA
   sensores[nSensores++] = new SensorAnalogico("Analogico", ANALOGICO_PIN, ANALOGICO_VARIABLE,

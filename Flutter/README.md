@@ -65,6 +65,8 @@ Permite el puerto 8000 en el Firewall de Windows para que el celular llegue al P
 ## 6. Versión de producción (release)
 ```bash
 flutter build apk --release --dart-define=API_BASE_URL=https://<dominio-del-servidor>
+# o, con comprobaciones (HTTPS, llave de publicacion, google-services.json):
+.\tool\build_release.ps1 -ApiBaseUrl https://<dominio-del-servidor>
 ```
 - **Solo HTTPS:** el tráfico HTTP sin cifrar se permite únicamente en compilaciones de depuración
   (`android/app/src/debug/AndroidManifest.xml`), para la demo con Django en el PC.

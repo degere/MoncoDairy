@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import 'alert_service.dart';
 
@@ -73,16 +75,47 @@ class LecturaLocal {
   }
 }
 
-/// Base local SQLite: la interfaz siempre lee de aquí (Offline-First).
+/// Base local SQLite cifrada con SQLCipher (AES-256): la interfaz siempre lee de aquí (Offline-First).
+/// La clave es aleatoria, se crea en el primer uso y vive solo en el almacenamiento seguro del teléfono.
 class LocalDb {
   LocalDb._();
   static final LocalDb instance = LocalDb._();
 
   static const diasRetencion = 7;
-  Database? _db;
+  static const _almacen = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+  static const _kClaveDb = 'db_clave_sqlcipher';
+  Future<Database>? _abriendo;
 
-  Future<Database> get _base async => _db ??= await openDatabase(
-        p.join(await getDatabasesPath(), 'moncodairy.db'),
+  Future<Database> get _base => _abriendo ??= _abrir();
+
+  Future<String> _clave() async {
+    var c = await _almacen.read(key: _kClaveDb);
+    if (c == null || c.isEmpty) {
+      final r = Random.secure();
+      c = base64UrlEncode(List<int>.generate(32, (_) => r.nextInt(256)));
+      await _almacen.write(key: _kClaveDb, value: c);
+    }
+    return c;
+  }
+
+  Future<Database> _abrir() async {
+    final ruta = p.join(await getDatabasesPath(), 'moncodairy.db');
+    final clave = await _clave();
+    try {
+      return await _abrirCon(ruta, clave);
+    } on DatabaseException {
+      // Base anterior sin cifrar (o clave perdida): es solo una copia de lo que tiene Django,
+      // así que se recrea cifrada y la próxima sincronización la vuelve a llenar.
+      await deleteDatabase(ruta);
+      return _abrirCon(ruta, clave);
+    }
+  }
+
+  Future<Database> _abrirCon(String ruta, String clave) => openDatabase(
+        ruta,
+        password: clave,
         version: 2,
         onUpgrade: (db, anterior, _) async {
           if (anterior < 2) await _crearTablaAlertas(db);

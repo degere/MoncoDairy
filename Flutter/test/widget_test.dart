@@ -67,5 +67,10 @@ void main() {
     expect(niveles({'humedad_cama_pct': 50})['estado_cama'], NivelIndice.optimo);
     expect(niveles({'humedad_cama_pct': 65})['estado_cama'], NivelIndice.atencion);
     expect(niveles({'humedad_cama_pct': 80})['estado_cama'], NivelIndice.riesgo);
-  });
+    // Índice de barro (Atterberg, LL 40 % / LP 20 %): solo con el sensor de agua del suelo.
+    expect(niveles({'temperatura_c': 15, 'humedad_pct': 70}).containsKey('barro'), isFalse);
+    expect(niveles({'humedad_suelo_pct': 18})['barro'], NivelIndice.optimo);
+    expect(niveles({'humedad_suelo_pct': 26})['barro'], NivelIndice.atencion);
+    expect(niveles({'humedad_suelo_pct': 32})['barro'], NivelIndice.riesgo);
+    expect(niveles({'humedad_suelo_pct': 45})['barro'], NivelIndice.peligro);  });
 }

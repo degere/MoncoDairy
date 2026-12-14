@@ -236,6 +236,9 @@ CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
 
 
 # Configuración e Inicialización de Firebase (Proyecto: moncopulli-bef38)
+# Clave del dispositivo IoT (cabecera X-API-Key en /api/iot/ingesta/). Vacia = solo usuarios autorizados.
+IOT_API_KEY = env('IOT_API_KEY', default='')
+
 FIREBASE_PROJECT_ID = env('FIREBASE_PROJECT_ID', default='moncopulli-bef38')
 FIREBASE_DATABASE_URL = env(
     'FIREBASE_DATABASE_URL',

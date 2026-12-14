@@ -24,6 +24,7 @@ enum Variable : uint8_t {
   VAR_VIENTO      = 7,  // viento_ms
   VAR_HUMEDAD_CAMA = 8, // humedad_cama_pct (sensor capacitivo enterrado en la paja)
   VAR_TEMP_CAMA    = 9, // temperatura_cama_c
+  VAR_HUMEDAD_SUELO = 10, // humedad_suelo_pct (sensor de agua en el suelo; indice de barro)
 };
 
 inline const char *claveVariable(uint8_t v) {
@@ -37,6 +38,7 @@ inline const char *claveVariable(uint8_t v) {
     case VAR_VIENTO:      return "viento_ms";
     case VAR_HUMEDAD_CAMA: return "humedad_cama_pct";
     case VAR_TEMP_CAMA:    return "temperatura_cama_c";
+    case VAR_HUMEDAD_SUELO: return "humedad_suelo_pct";
     default:              return nullptr;
   }
 }
@@ -114,3 +116,29 @@ class SensorAnalogico : public SensorNodo {
   uint8_t pin_, variable_;
   float escala_, desplazamiento_;
 };
+
+// ---------------------------------------------------------------- Humedad del suelo (sensor de agua)
+// Alimenta el indice de barro (limites de Atterberg): el valor debe ser la humedad w del suelo en %
+// sobre masa seca. Se calibra con 2 puntos (ver SUELO_* en config.h): lectura cruda -> % de humedad.
+#if USAR_HUMEDAD_SUELO
+class SensorHumedadSuelo : public SensorNodo {
+ public:
+  explicit SensorHumedadSuelo(uint8_t pin) : pin_(pin) {}
+  const char *nombre() const override { return "HumedadSuelo"; }
+  uint8_t leer(Medicion *out, uint8_t max) override {
+    if (max == 0) return 0;
+    uint32_t suma = 0;
+    for (uint8_t i = 0; i < 8; i++) {  // promedio de 8 lecturas: el ADC del ESP8266 es ruidoso
+      suma += analogRead(pin_);
+      delay(5);
+    }
+    float cruda = suma / 8.0f;
+    float pct = SUELO_PCT_1 + (cruda - SUELO_RAW_1) * (SUELO_PCT_2 - SUELO_PCT_1) / (SUELO_RAW_2 - SUELO_RAW_1);
+    out[0] = {VAR_HUMEDAD_SUELO, constrain(pct, 0.0f, 100.0f)};
+    return 1;
+  }
+
+ private:
+  uint8_t pin_;
+};
+#endif

@@ -59,6 +59,7 @@ VARIABLES: dict[str, dict[str, Any]] = {
     "viento_ms": {"nombre": "Velocidad del aire", "unidad": "m/s", "min": 0.0, "max": 40.0},
     "humedad_cama_pct": {"nombre": "Humedad de la cama (paja)", "unidad": "%", "min": 0.0, "max": 100.0},
     "temperatura_cama_c": {"nombre": "Temperatura de la cama", "unidad": "°C", "min": -20.0, "max": 80.0},
+    "humedad_suelo_pct": {"nombre": "Humedad del suelo del corral (sensor de agua)", "unidad": "%", "min": 0.0, "max": 100.0},
 }
 
 # Claves antiguas que todavía envían algunos nodos o el endpoint de ingesta.
@@ -73,6 +74,11 @@ ORDEN_NIVEL = {OPTIMO: 0, ATENCION: 1, RIESGO: 2, PELIGRO: 3}
 EDAD_DIAS_POR_DEFECTO = 14  # ternerera de neonatos (< 3 semanas): umbrales más exigentes
 TEMP_CRITICA_SUPERIOR_C = 26.0
 
+# Límites de Atterberg del suelo del corral, en % de agua sobre masa seca (ASTM D4318).
+# VALORES PROVISORIOS (arcilla de baja plasticidad típica): reemplazar por el ensayo de
+# laboratorio del suelo real. Espejo de limiteLiquidoPct / limitePlasticoPct en Flutter.
+LIMITE_LIQUIDO_PCT = 40.0
+LIMITE_PLASTICO_PCT = 20.0
 
 def normalizar_mediciones(crudas: Any) -> Optional[dict[str, float]]:
     """
@@ -333,6 +339,33 @@ def indice_estado_cama(m: dict[str, float], **_ctx) -> dict[str, Any]:
     )
 
 
+def indice_barro(m: dict[str, float], **_ctx) -> dict[str, Any]:
+    """Índice de liquidez de Atterberg: IL = (w - LP) / (LL - LP).
+
+    w es la humedad del suelo que entrega el sensor de agua (humedad_suelo_pct, % sobre masa
+    seca). IL < 0: semisólido; 0-1: plástico (barro); >= 1: sobre el límite líquido (lodo fluido).
+    """
+    w = m["humedad_suelo_pct"]
+    ip = LIMITE_LIQUIDO_PCT - LIMITE_PLASTICO_PCT
+    il = (w - LIMITE_PLASTICO_PCT) / ip
+    if il >= 1.0:
+        nivel = PELIGRO
+        msg = f"Barro líquido: la humedad del suelo supera el límite líquido ({LIMITE_LIQUIDO_PCT:.0f} %)."
+        rec = "Sacar a los terneros de la zona, drenar y reponer material firme (grava o paja seca)."
+    elif il >= 0.5:
+        nivel, msg = RIESGO, "Barro: el suelo está muy blando (índice de liquidez ≥ 0,5)."
+        rec = "Drenar el corral y cubrir con cama seca o material firme."
+    elif il >= 0.25:
+        nivel, msg = ATENCION, "Suelo blando: empieza a formarse barro (índice de liquidez ≥ 0,25)."
+        rec = "Revisar drenaje y bebederos; agregar cama seca en la zona húmeda."
+    else:
+        nivel, msg, rec = OPTIMO, "Suelo firme.", ""
+    return _resultado(
+        "barro", "Índice de barro (límites de Atterberg)", il, "", nivel, msg, rec,
+        ["humedad_suelo_pct"], "Atterberg (1911); ASTM D4318. Cortes 0,25 / 0,5 / 1,0: decisión del proyecto",
+    )
+
+
 IndiceFn = Callable[..., dict[str, Any]]
 
 # (id, nombre, variables requeridas, función)
@@ -345,6 +378,7 @@ INDICES: list[tuple[str, str, tuple[str, ...], IndiceFn]] = [
     ("confort_acustico", "Confort acústico", ("ruido_db",), indice_confort_acustico),
     ("iluminacion", "Iluminación", ("luz_pct",), indice_iluminacion),
     ("estado_cama", "Estado de la cama (camas calientes)", ("humedad_cama_pct",), indice_estado_cama),
+    ("barro", "Índice de barro (límites de Atterberg)", ("humedad_suelo_pct",), indice_barro),
 ]
 
 

@@ -29,7 +29,7 @@
         },
         "mediciones": {
           "$variable": {
-            ".validate": "newData.isNumber() && newData.val() >= -100 && newData.val() <= 20000 && $variable.matches(/^(temperatura_c|humedad_pct|luz_pct|ruido_db|nh3_ppm|co2_ppm|viento_ms|humedad_cama_pct|temperatura_cama_c)$/)"
+            ".validate": "newData.isNumber() && newData.val() >= -100 && newData.val() <= 20000 && $variable.matches(/^(temperatura_c|humedad_pct|luz_pct|ruido_db|nh3_ppm|co2_ppm|viento_ms|humedad_cama_pct|temperatura_cama_c|humedad_suelo_pct)$/)"
           }
         },
         "meta": {

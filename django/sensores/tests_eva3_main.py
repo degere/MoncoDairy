@@ -144,10 +144,15 @@ class AlertasIngestaTests(Base):
         a = Alerta.objects.get()
         self.assertEqual((a.tipo_alerta, a.nivel, a.estado_lectura), ('CAMAS_CALIENTES_HUMEDAD', 'ROJO', 'PENDIENTE'))
 
-    def test_M012_HU002_una_sola_lectura_no_debe_alertar(self):
-        # El informe base exige humedad >=80 % con temperatura <=10 °C sostenida por mas de 2 horas.
-        self.ingesta(self.sensor_h, 85, '%')
-        self.assertEqual(Alerta.objects.count(), 0)
+    def test_M012_HU002_humedad_alta_alerta_sin_importar_la_temperatura(self):
+        # Cama humeda (humedad >= 80 %) exige recambio con frio, temperatura normal o calor.
+        c = self.cliente('ADMINISTRADOR')
+        for temp in (8, 18, 30):
+            Alerta.objects.all().delete()
+            c.post(URL_INGESTA, {'sensor_id': self.sensor_t.id, 'valor': temp, 'unidad': '°C'}, format='json')
+            c.post(URL_INGESTA, {'sensor_id': self.sensor_h.id, 'valor': 85, 'unidad': '%'}, format='json')
+            self.assertEqual(
+                Alerta.objects.filter(tipo_alerta='CAMAS_CALIENTES_HUMEDAD', estado_lectura='PENDIENTE').count(), 1, temp)
 
     def test_M013_alerta_repetida_no_se_duplica(self):
         # Cinco lecturas consecutivas de 85 % deben mantener una sola alerta pendiente (enfriamiento).

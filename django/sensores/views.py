@@ -27,7 +27,7 @@ from .firebase_service import (
 from .indices import INDICES, VARIABLES
 from .models import ConfiguracionCorral
 from .models import Alerta, Animal, CollarRfid, LecturaSensor, Rol, Sensor, Tratamiento, Usuario
-from .permissions import EsAdministradorOVeterinario, PermisoRegistroUsuario, TienePermiso
+from .permissions import EsAdministradorOVeterinario, EsDispositivoIoTAutorizado, PermisoRegistroUsuario, TienePermiso
 from .serializers import (
     AlertaSerializer,
     FirebaseLoginSerializer,
@@ -55,6 +55,7 @@ class IngestaIoTAPIView(APIView):
     para ternereras y publica/sincroniza los datos en Firebase Realtime Database (`/telemetria` y `/alertas`).
     """
     serializer_class = IngestaIoTInputSerializer
+    permission_classes = [EsDispositivoIoTAutorizado]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'iot_ingesta'
 
@@ -88,6 +89,20 @@ class IngestaIoTAPIView(APIView):
             sensor = Sensor.objects.get(id=sensor_id)
         except (Sensor.DoesNotExist, ValueError):
             return Response({"error": "El sensor especificado no existe."}, status=status.HTTP_404_NOT_FOUND)
+
+        if str(sensor.estado).upper() != 'ACTIVO':
+            return Response(
+                {"error": "El sensor esta inactivo y no acepta lecturas."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        u_norm = str(unidad).strip().upper().replace('º', '°')
+        unidad_esperada = {'TEMPERATURA': '°C', 'HUMEDAD': '%'}.get(str(sensor.tipo).upper())
+        if u_norm not in ('°C', 'C', '%') or (unidad_esperada and u_norm.replace('°', '') != unidad_esperada.replace('°', '')):
+            return Response(
+                {"error": f"Unidad invalida para un sensor de {sensor.tipo}; se esperaba {unidad_esperada}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
             val_float = float(valor)
@@ -145,6 +160,9 @@ class IngestaIoTAPIView(APIView):
         alertas_creadas = []
 
         for r in riesgos:
+            # Enfriamiento: no se duplica una alerta PENDIENTE del mismo sensor y tipo.
+            if Alerta.objects.filter(sensor=sensor, tipo_alerta=r["tipo_alerta"], estado_lectura="PENDIENTE").exists():
+                continue
             alerta = Alerta.objects.create(
                 sensor=sensor,
                 lectura_sensor=lectura,
@@ -175,8 +193,11 @@ class IngestaIoTAPIView(APIView):
         u = str(unidad).upper()
         try:
             ultima = fb.obtener_ultima_lectura(dispositivo=dispositivo) or fb.obtener_ultima_lectura()
-            temp_c = valor if 'C' in u else (ultima["temperatura_celsius"] if ultima else 14.0)
-            hum_pct = valor if '%' in u else (ultima["humedad_ambiente_pct"] if ultima else 60.0)
+            # Sin valores inventados: la magnitud no medida se toma de la ultima lectura real.
+            if ultima is None:
+                return {"sincronizado": False, "detalle": "Pendiente: falta la lectura de la otra magnitud."}
+            temp_c = valor if 'C' in u else ultima["temperatura_celsius"]
+            hum_pct = valor if '%' in u else ultima["humedad_ambiente_pct"]
             publicado = fb.publicar_telemetria(
                 dispositivo=dispositivo,
                 temperatura_celsius=temp_c,

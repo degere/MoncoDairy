@@ -26,3 +26,10 @@ Con el nodo encendido y en la misma red Wi-Fi, en Arduino IDE aparece como puert
 
 ## Sensores de cama (HU-002)
 `config.h` admite un sensor capacitivo de humedad enterrado en la paja (`VAR_HUMEDAD_CAMA`) con el sensor analógico genérico. Con él, la app activa el índice "Estado de la cama". Ojo: el ESP8266 tiene una sola entrada analógica, y si la usa el LDR se necesita un ADC externo (ADS1115).
+
+## Humedad del suelo / indice de barro
+El indice de barro (limites de Atterberg) necesita `humedad_suelo_pct`: la humedad w del suelo en % sobre masa seca.
+1. Conectar el sensor de agua a la entrada analogica. El ESP8266 solo tiene A0: si el LDR la usa, poner `USAR_LDR 0` en `config.h` (o usar un ADS1115). Si ambos quedan en el mismo pin, el sketch no compila.
+2. Poner `USAR_HUMEDAD_SUELO 1` en `config.h`.
+3. Calibrar en 2 puntos (`SUELO_RAW_1/SUELO_PCT_1` y `SUELO_RAW_2/SUELO_PCT_2`): leer el valor crudo del monitor serie con suelo seco y con una muestra de humedad w conocida (medida en laboratorio). Sin calibrar, el valor no es confiable.
+4. Django y la app usan la variable apenas llega a Firebase y calculan el indice (limites LL/LP en `django/sensores/indices.py` y `Flutter/lib/core/indices.dart`).

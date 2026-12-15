@@ -906,3 +906,63 @@ class ReportesAmbientalesTests(TestCase):
         self.assertEqual(csv_resp.status_code, status.HTTP_200_OK)
         self.assertIn("text/csv", csv_resp["Content-Type"])
         self.assertIn("Temperatura del aire", csv_resp.content.decode("utf-8-sig"))
+
+
+class RolesYVistasTests(TestCase):
+    """RBAC: permisos por rol, gesti├│n de usuarios y corral de maternidad."""
+
+    def setUp(self):
+        from django.contrib.auth.hashers import make_password
+        from .authentication import generar_tokens_para_usuario
+        cache.clear()
+        self.clientes = {}
+        self.usuarios = {}
+        for rol in ("ADMINISTRADOR", "VETERINARIO", "PARTERO", "LECHERO"):
+            r, _ = Rol.objects.get_or_create(nombre=rol)
+            u = Usuario.objects.create(email=f"{rol.lower()}@test.cl", nombre=rol.title(), rol=r,
+                                       activo=True, password_hash=make_password(None))
+            cli = APIClient()
+            cli.credentials(HTTP_AUTHORIZATION=f"Bearer {generar_tokens_para_usuario(u)['access']}")
+            self.clientes[rol], self.usuarios[rol] = cli, u
+
+    def test_permisos_por_rol(self):
+        p = construir_permisos_rol
+        self.assertTrue(p("ADMINISTRADOR")["gestionar_usuarios"])
+        for rol in ("VETERINARIO", "PARTERO", "TERNERERO", "LECHERO"):
+            self.assertFalse(p(rol)["gestionar_usuarios"], rol)
+        self.assertTrue(p("VETERINARIO")["editar_umbrales"])
+        self.assertFalse(p("PARTERO")["editar_umbrales"])
+        self.assertTrue(p("PARTERO")["ver_indices"] and p("PARTERO")["ver_maternidad"])
+        self.assertFalse(p("LECHERO")["ver_indices"] or p("LECHERO")["recibir_alertas"] or p("LECHERO")["ver_maternidad"])
+
+    def test_solo_admin_gestiona_usuarios(self):
+        self.assertEqual(self.clientes["ADMINISTRADOR"].get("/api/usuarios/").status_code, 200)
+        for rol in ("VETERINARIO", "PARTERO", "LECHERO"):
+            self.assertEqual(self.clientes[rol].get("/api/usuarios/").status_code, 403, rol)
+        self.assertEqual(APIClient().get("/api/usuarios/").status_code, 401)
+
+    def test_admin_autoriza_y_cambia_rol(self):
+        adm = self.clientes["ADMINISTRADOR"]
+        r = adm.post("/api/usuarios/", {"email": "Nuevo@Test.cl", "nombre": "Nuevo", "rol": "partero"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        uid = r.data["id"]
+        self.assertEqual(adm.post("/api/usuarios/", {"email": "x@test.cl", "rol": "INVENTADO"}, format="json").status_code, 400)
+        r = adm.patch(f"/api/usuarios/{uid}/", {"rol": "VETERINARIO"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(Usuario.objects.get(id=uid).rol.nombre, "VETERINARIO")
+
+    def test_admin_no_puede_quitarse_el_acceso(self):
+        adm = self.clientes["ADMINISTRADOR"]
+        r = adm.patch(f"/api/usuarios/{self.usuarios['ADMINISTRADOR'].id}/", {"activo": False}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_lechero_no_ve_corral_de_maternidad(self):
+        con_maternidad = [{"id": 1}, {"id": 3}, {"id": 5}]
+        with self.settings(CORRALES_MATERNIDAD=[3]), \
+                patch("sensores.views.FirebaseService") as fb:
+            fb.return_value.obtener_estado_corrales.return_value = list(con_maternidad)
+            ids_admin = [c["id"] for c in self.clientes["ADMINISTRADOR"].get("/api/corrales/").data["corrales"]]
+            ids_lechero = [c["id"] for c in self.clientes["LECHERO"].get("/api/corrales/").data["corrales"]]
+            self.assertIn(3, ids_admin)
+            self.assertNotIn(3, ids_lechero)
+            self.assertEqual(self.clientes["LECHERO"].get("/api/corrales/3/historial/").status_code, 403)

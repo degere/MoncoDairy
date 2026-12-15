@@ -108,6 +108,75 @@ String isoUtc(uint32_t ts) {
   return String(buf);
 }
 
+// ---------------------------------------------------------------- diagnostico
+const char *textoEstadoWifi(wl_status_t s) {
+  switch (s) {
+    case WL_CONNECTED: return "CONECTADO";
+    case WL_NO_SSID_AVAIL: return "SSID NO ENCONTRADO (red apagada o fuera de alcance)";
+    case WL_CONNECT_FAILED: return "FALLO AL CONECTAR (clave incorrecta?)";
+    case WL_CONNECTION_LOST: return "CONEXION PERDIDA";
+    case WL_DISCONNECTED: return "DESCONECTADO";
+    case WL_IDLE_STATUS: return "EN ESPERA";
+    default: return "DESCONOCIDO";
+  }
+}
+
+void mostrarErrorFirebase() {
+  Serial.println("[FIREBASE ERROR] ------------------------------");
+  Serial.print("  Motivo     : ");
+  Serial.println(fbdo.errorReason());
+  Serial.print("  Codigo HTTP: ");
+  Serial.println(fbdo.httpCode());
+  Serial.print("  Wi-Fi      : ");
+  Serial.print(textoEstadoWifi(WiFi.status()));
+  Serial.print(" (RSSI ");
+  Serial.print(WiFi.RSSI());
+  Serial.println(" dBm)");
+  Serial.print("  Firebase   : ");
+  Serial.println(Firebase.ready() ? "listo" : "NO listo");
+  Serial.print("  Hora NTP   : ");
+  Serial.println(time(nullptr) > 1700000000UL ? "sincronizada" : "SIN sincronizar");
+  Serial.print("  Memoria    : ");
+  Serial.print(ESP.getFreeHeap());
+  Serial.println(" bytes libres");
+  Serial.println("-----------------------------------------------");
+}
+
+// Informa cuando el Wi-Fi se conecta o se cae, y un resumen cada 60 s.
+wl_status_t wifiAnterior = WL_IDLE_STATUS;
+unsigned long ultimoEstado = 0;
+
+void vigilarEstado() {
+  wl_status_t actual = WiFi.status();
+  if (actual != wifiAnterior) {
+    if (actual == WL_CONNECTED) {
+      Serial.print("[WIFI] Conectado. IP: ");
+      Serial.print(WiFi.localIP());
+      Serial.print(" | RSSI: ");
+      Serial.print(WiFi.RSSI());
+      Serial.println(" dBm");
+    } else {
+      Serial.print("[WIFI ERROR] ");
+      Serial.println(textoEstadoWifi(actual));
+    }
+    wifiAnterior = actual;
+  }
+  if (millis() - ultimoEstado >= 60000UL) {
+    ultimoEstado = millis();
+    Serial.print("[ESTADO] Wi-Fi: ");
+    Serial.print(actual == WL_CONNECTED ? "OK" : "CAIDO");
+    Serial.print(" | Firebase: ");
+    Serial.print(Firebase.ready() ? "OK" : "NO listo");
+    Serial.print(" | Hora: ");
+    Serial.print(time(nullptr) > 1700000000UL ? "OK" : "sin sincronizar");
+    Serial.print(" | Pendientes: ");
+    Serial.print(buffer.pendientes());
+    Serial.print(" | Memoria libre: ");
+    Serial.print(ESP.getFreeHeap());
+    Serial.println(" B");
+  }
+}
+
 // ---------------------------------------------------------------- Firebase
 // Formato que entiende Django (validar_registro_telemetria):
 //   dispositivo, corral_id, timestamp, recibido_ms (hora del servidor), mediciones{clave: valor}
@@ -134,10 +203,16 @@ bool enviarAFirebase(uint32_t ts, uint8_t flags, const Medicion *m, uint8_t n, b
   if (flags & FLAG_HORA_ESTIMADA) json.set("meta/hora_estimada", true);
   if (!horaOk) json.set("meta/hora_desconocida", true);
 
-  if (horaOk) {
-    String ruta = "/telemetria/" + String(ts) + "_" + NODE_ID;
-    return Firebase.RTDB.setJSON(&fbdo, ruta.c_str(), &json);
-  }
+  // Muestra en el monitor serie exactamente lo que se envia.
+  String ruta = horaOk ? "/telemetria/" + String(ts) + "_" + NODE_ID : String("/telemetria");
+  String cuerpo;
+  json.toString(cuerpo, true);
+  Serial.print(retrasado ? "[ENVIO] (reenvio) " : "[ENVIO] ");
+  Serial.print(horaOk ? "PUT " : "PUSH ");
+  Serial.println(ruta);
+  Serial.println(cuerpo);
+
+  if (horaOk) return Firebase.RTDB.setJSON(&fbdo, ruta.c_str(), &json);
   return Firebase.RTDB.pushJSON(&fbdo, "/telemetria", &json);
 }
 
@@ -174,6 +249,7 @@ void tomarLectura() {
   uint8_t n = leerSensores(m);
 
   Serial.println("--------------------------------------------------");
+  if (n == 0) Serial.println("[ERROR SENSOR] No se obtuvo ninguna medicion: revisa el cableado de los sensores");
   for (uint8_t i = 0; i < n; i++) {
     Serial.print("[LECTURA] ");
     Serial.print(claveVariable(m[i].variable));
@@ -189,8 +265,7 @@ void tomarLectura() {
       Serial.println("[FIREBASE EXITO] Datos guardados correctamente");
       return;
     }
-    Serial.print("[FIREBASE ERROR] ");
-    Serial.println(fbdo.errorReason());
+    mostrarErrorFirebase();
   } else {
     Serial.println("[RED] Sin conexion: la lectura se guarda en la flash");
   }
@@ -265,6 +340,7 @@ void atenderOTA() {
 
 void loop() {
   atenderOTA();
+  vigilarEstado();
   unsigned long ahora = millis();
 
   if (ultimaLectura == 0 || ahora - ultimaLectura >= INTERVALO_LECTURA_MS) {

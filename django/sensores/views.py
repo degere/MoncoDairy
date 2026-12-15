@@ -416,6 +416,11 @@ class SincronizarFirebaseAPIView(APIView):
         )
 
 
+def _puede_ver_maternidad(request) -> bool:
+    user = request.user
+    return bool(getattr(user, 'is_superuser', False) or getattr(user, 'permisos', {}).get('ver_maternidad'))
+
+
 class CorralesEstadoAPIView(APIView):
     """
     Envía mediante la API el estado de los corrales combinando los datos en vivo
@@ -426,6 +431,9 @@ class CorralesEstadoAPIView(APIView):
     def get(self, request, *args, **kwargs):
         fb = FirebaseService()
         corrales = fb.obtener_estado_corrales()
+        # RBAC: el corral de maternidad solo lo ven los roles con ver_maternidad.
+        if not _puede_ver_maternidad(request):
+            corrales = [c for c in corrales if c.get('id') not in set(settings.CORRALES_MATERNIDAD)]
         return Response(
             {
                 "status": "success",
@@ -445,6 +453,9 @@ class CorralHistorialAPIView(APIView):
     def get(self, request, corral_id: int, *args, **kwargs):
         if not (1 <= corral_id <= 100):
             return Response({"error": "ID de corral fuera de rango."}, status=status.HTTP_400_BAD_REQUEST)
+        if corral_id in set(settings.CORRALES_MATERNIDAD) and not _puede_ver_maternidad(request):
+            return Response({"error": "Tu rol no tiene permiso para ver el corral de maternidad."},
+                            status=status.HTTP_403_FORBIDDEN)
 
         limit_raw = request.query_params.get('limit', '25')
         try:

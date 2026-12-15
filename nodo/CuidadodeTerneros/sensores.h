@@ -69,6 +69,8 @@ class SensorDHT : public SensorNodo {
     uint8_t n = 0;
     float t = dht_.readTemperature();
     float h = dht_.readHumidity();
+    if (isnan(t)) Serial.println("[ERROR SENSOR] DHT: no se pudo leer la temperatura (revisa cableado, pin y DHT_TIPO)");
+    if (isnan(h)) Serial.println("[ERROR SENSOR] DHT: no se pudo leer la humedad (revisa cableado, pin y DHT_TIPO)");
     if (!isnan(t) && n < max) out[n++] = {VAR_TEMPERATURA, t};
     if (!isnan(h) && n < max) out[n++] = {VAR_HUMEDAD, h};
     return n;

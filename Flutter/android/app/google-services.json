@@ -1,30 +1,56 @@
 {
   "project_info": {
-    "project_number": "915388982450",
-    "firebase_url": "https://cuidado-de-vacas-default-rtdb.firebaseio.com",
-    "project_id": "cuidado-de-vacas",
-    "storage_bucket": "cuidado-de-vacas.firebasestorage.app"
+    "project_number": "265168133761",
+    "firebase_url": "https://moncopulli-bef38-default-rtdb.firebaseio.com",
+    "project_id": "moncopulli-bef38",
+    "storage_bucket": "moncopulli-bef38.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:915388982450:android:d3bcd80c17b77c110b15ab",
+        "mobilesdk_app_id": "1:265168133761:android:b307491a378ac3fd363780",
         "android_client_info": {
-          "package_name": "com.example.cuidadovacas"
+          "package_name": "cl.moncodairy.moncodairy_sense"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "265168133761-bspa25lo6pgmt1gmjk5u21do4kdpgn10.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "cl.moncodairy.moncodairy_sense",
+            "certificate_hash": "ca873e324b24d927dac0969bdc742d1ff5016172"
+          }
+        },
+        {
+          "client_id": "265168133761-q1j328m1o3cqs6n5gghlvo5qu6g8orgi.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "cl.moncodairy.moncodairy_sense",
+            "certificate_hash": "b231951863af585ecb87db8aa705341f649ab245"
+          }
+        },
+        {
+          "client_id": "265168133761-6heir7ec31t6ih669ol33v6a0b4lkti4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyDKuPGJ1VbeamkjNm9J0RkNlA_ct4Tzkg8"
+          "current_key": "AIzaSyATlW8px01M1A_6PDIJqWlsRrX817Sx7ec"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "265168133761-6heir7ec31t6ih669ol33v6a0b4lkti4.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
   ],
   "configuration_version": "1"
-}
+}

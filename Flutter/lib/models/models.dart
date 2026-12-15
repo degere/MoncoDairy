@@ -1,3 +1,5 @@
+import '../core/indices.dart';
+
 enum Nivel { ok, alerta, critico }
 
 class Corral {
@@ -37,7 +39,18 @@ class Corral {
   /// Rango óptimo de temperatura: 12–18 °C.
   bool get temperaturaBaja => temperatura < 12;
 
-  // Para cuando conectes Django: factory Corral.fromJson(Map<String, dynamic> j)
+  /// Mediciones disponibles (clave -> valor). Con el nodo actual: temperatura y humedad.
+  Map<String, double> get mediciones => {'temperatura_c': temperatura, 'humedad_pct': humedad};
+
+  /// Índices de salud que permiten los sensores presentes (se calculan en el teléfono).
+  List<ResultadoIndice> get indices => calcularIndices(
+        mediciones,
+        edadDias: edadDiasPorDefecto,
+        horaLocal: DateTime.now().hour,
+      );
+
+  /// Índices que se activarían si se conecta el sensor que falta.
+  List<IndicePendiente> get pendientes => indicesPendientes(mediciones);
 }
 
 enum EstadoSensor { activo, inactivo, revisar }
@@ -66,3 +79,6 @@ class Aviso {
     this.resueltoTexto,
   });
 }
+
+/// Formatea un valor que puede no existir (sensor ausente).
+String fmtValor(double? v, String unidad, {int decimales = 0}) => v == null ? '—' : '${v.toStringAsFixed(decimales)}$unidad';

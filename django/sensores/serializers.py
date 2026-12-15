@@ -52,6 +52,29 @@ class LoginPINSerializer(serializers.Serializer):
         return value
 
 
+class FirebaseLoginSerializer(serializers.Serializer):
+    """ID token que Firebase Authentication entrega tras iniciar sesión con Google en la app."""
+    id_token = serializers.CharField(required=True, write_only=True, max_length=4096)
+
+
+class UsuarioAutorizadoInputSerializer(serializers.Serializer):
+    """Alta y edición de correos autorizados desde la app (Ajustes -> Usuarios)."""
+    email = serializers.EmailField(required=False)
+    nombre = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    rol = serializers.CharField(max_length=50, required=False)
+    activo = serializers.BooleanField(required=False)
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def validate_rol(self, value):
+        from .authentication import ROLES_VALIDOS
+        rol = value.strip().upper()
+        if rol not in ROLES_VALIDOS:
+            raise serializers.ValidationError(f"Rol no válido. Usa uno de: {', '.join(sorted(ROLES_VALIDOS))}.")
+        return rol
+
+
 class SensorSerializer(serializers.ModelSerializer):
     class Meta:
         model = Sensor

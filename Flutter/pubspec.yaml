@@ -11,6 +11,11 @@ dependencies:
   flutter:
     sdk: flutter
   font_awesome_flutter: ^11.0.0
+  google_sign_in: ^6.2.2          # primer ingreso con Google
+  flutter_secure_storage: ^9.2.2  # sesión y PIN (hash) guardados de forma segura en el teléfono
+  cryptography: ^2.7.0            # PBKDF2 para el hash del PIN
+  firebase_core: 4.2.0            # Firebase Authentication (solo para identificar con Google)
+  firebase_auth: 6.1.0
   # Cuando conectes el backend, agrega:
   # dio: ^5.4.0                    # HTTP hacia Django REST
   # drift: ^2.18.0 / sqflite       # cache offline local

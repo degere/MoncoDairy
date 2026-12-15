@@ -1,6 +1,9 @@
 import logging
-from django.contrib.auth.hashers import check_password
+from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
 from django.utils import timezone
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from rest_framework import permissions, serializers, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -18,9 +21,10 @@ from .firebase_service import (
     evaluar_riesgos_sanitarios,
 )
 from .models import Alerta, Animal, CollarRfid, LecturaSensor, Rol, Sensor, Tratamiento, Usuario
-from .permissions import EsAdministradorOVeterinario, EsDispositivoIoTAutorizado, PermisoRegistroUsuario
+from .permissions import EsAdministradorOVeterinario, EsDispositivoIoTAutorizado, PermisoRegistroUsuario, TienePermiso
 from .serializers import (
     AlertaSerializer,
+    FirebaseLoginSerializer,
     IngestaIoTInputSerializer,
     LoginPINSerializer,
     RefreshTokenPINSerializer,
@@ -28,6 +32,7 @@ from .serializers import (
     RolSerializer,
     SensorSerializer,
     TelemetriaFirebaseInputSerializer,
+    UsuarioAutorizadoInputSerializer,
     UsuarioSerializer,
     VerificacionRFIDInputSerializer,
 )
@@ -333,6 +338,11 @@ class SincronizarFirebaseAPIView(APIView):
         )
 
 
+def _puede_ver_maternidad(request) -> bool:
+    user = request.user
+    return bool(getattr(user, 'is_superuser', False) or getattr(user, 'permisos', {}).get('ver_maternidad'))
+
+
 class CorralesEstadoAPIView(APIView):
     """
     Envía mediante la API el estado de los corrales combinando los datos en vivo
@@ -343,6 +353,9 @@ class CorralesEstadoAPIView(APIView):
     def get(self, request, *args, **kwargs):
         fb = FirebaseService()
         corrales = fb.obtener_estado_corrales()
+        # RBAC: el corral de maternidad (galpón de partos) solo lo ven los roles con ver_maternidad.
+        if not _puede_ver_maternidad(request):
+            corrales = [c for c in corrales if c.get('id') not in settings.CORRALES_MATERNIDAD]
         return Response(
             {
                 "status": "success",
@@ -362,6 +375,9 @@ class CorralHistorialAPIView(APIView):
     def get(self, request, corral_id: int, *args, **kwargs):
         if not (1 <= corral_id <= 100):
             return Response({"error": "ID de corral fuera de rango."}, status=status.HTTP_400_BAD_REQUEST)
+        if corral_id in settings.CORRALES_MATERNIDAD and not _puede_ver_maternidad(request):
+            return Response({"error": "Tu rol no tiene permiso para ver el corral de maternidad."},
+                            status=status.HTTP_403_FORBIDDEN)
 
         limit_raw = request.query_params.get('limit', '25')
         try:
@@ -588,6 +604,148 @@ class LoginPINAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class FirebaseLoginAPIView(APIView):
+    """
+    Primer ingreso desde la app: la app inicia sesión con Google mediante Firebase Authentication
+    y envía el ID token de Firebase. Django:
+      1. verifica la firma y que el token sea del proyecto de Firebase (y del proveedor Google),
+      2. comprueba que el correo esté autorizado y activo en la tabla `usuario`
+         (se autoriza con `python manage.py autorizar_correo`),
+      3. emite los JWT con el rol y sus permisos (RBAC).
+    El PIN de 6 dígitos lo crea después el usuario en la app y vive solo en el teléfono.
+    """
+    serializer_class = FirebaseLoginSerializer
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login_pin'
+
+    def post(self, request, *args, **kwargs):
+        serializer = FirebaseLoginSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            info = google_id_token.verify_firebase_token(
+                serializer.validated_data['id_token'],
+                google_requests.Request(),
+                audience=settings.FIREBASE_PROJECT_ID,
+            )
+        except ValueError:
+            info = None
+        if not info:
+            return Response({"error": "Token de Firebase inválido o vencido."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if (info.get('firebase') or {}).get('sign_in_provider') != 'google.com':
+            return Response({"error": "Solo se permite ingresar con Google."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        email = str(info.get('email') or '').strip().lower()
+        if not email or not info.get('email_verified'):
+            return Response({"error": "La cuenta de Google no tiene un correo verificado."},
+                            status=status.HTTP_401_UNAUTHORIZED)
+
+        usuario = Usuario.objects.select_related('rol').filter(email__iexact=email).first()
+        if usuario is None or not usuario.activo:
+            logger.warning("Ingreso rechazado, correo no autorizado: %s", email)
+            return Response(
+                {"error": "Tu correo no está autorizado. Pide al administrador que lo autorice."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        rol_nombre = usuario.rol.nombre.upper() if usuario.rol else "OPERADOR"
+        return Response(
+            {
+                "status": "success",
+                "mensaje": f"Bienvenido, {usuario.nombre}",
+                "tokens": generar_tokens_para_usuario(usuario),
+                "usuario": UsuarioSerializer(usuario).data,
+                "permisos": construir_permisos_rol(rol_nombre),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+def _es_admin_activo(usuario) -> bool:
+    return bool(usuario.activo and usuario.rol is not None and usuario.rol.nombre.upper() == "ADMINISTRADOR")
+
+
+class UsuariosAutorizadosAPIView(APIView):
+    """
+    Gestión de correos autorizados (solo permiso `gestionar_usuarios`).
+    GET  -> lista de usuarios con su rol y estado.
+    POST -> {"email", "nombre", "rol"}: autoriza un correo (o lo reactiva si ya existía).
+    """
+    serializer_class = UsuarioAutorizadoInputSerializer
+    permission_classes = [TienePermiso('gestionar_usuarios')]
+
+    def get(self, request, *args, **kwargs):
+        usuarios = Usuario.objects.select_related('rol').order_by('-activo', 'nombre')
+        return Response(UsuarioSerializer(usuarios, many=True).data, status=status.HTTP_200_OK)
+
+    def post(self, request, *args, **kwargs):
+        serializer = UsuarioAutorizadoInputSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        datos = serializer.validated_data
+        if not datos.get('email') or not datos.get('rol'):
+            return Response({"error": "Correo y rol son obligatorios."}, status=status.HTTP_400_BAD_REQUEST)
+
+        rol, _ = Rol.objects.get_or_create(nombre=datos['rol'])
+        nombre = (datos.get('nombre') or datos['email'].split('@')[0])[:100]
+        usuario = Usuario.objects.filter(email__iexact=datos['email']).first()
+        if usuario is None:
+            usuario = Usuario.objects.create(
+                email=datos['email'], nombre=nombre, rol=rol, activo=True,
+                password_hash=make_password(None),  # entra con Google; el PIN vive en su teléfono
+            )
+            codigo = status.HTTP_201_CREATED
+        else:
+            usuario.nombre, usuario.rol, usuario.activo = nombre, rol, True
+            usuario.save(update_fields=['nombre', 'rol', 'activo'])
+            codigo = status.HTTP_200_OK
+        logger.info("Correo autorizado por %s: %s (%s)", request.user, usuario.email, rol.nombre)
+        return Response(UsuarioSerializer(usuario).data, status=codigo)
+
+
+class UsuarioAutorizadoDetalleAPIView(APIView):
+    """
+    PATCH {"nombre"?, "rol"?, "activo"?}: cambia el rol o desactiva (no se borra, queda el historial).
+    Resguardos: nadie se quita su propio acceso de administrador y siempre queda un administrador activo.
+    """
+    serializer_class = UsuarioAutorizadoInputSerializer
+    permission_classes = [TienePermiso('gestionar_usuarios')]
+
+    def patch(self, request, usuario_id, *args, **kwargs):
+        usuario = Usuario.objects.select_related('rol').filter(id=usuario_id).first()
+        if usuario is None:
+            return Response({"error": "Usuario no encontrado."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = UsuarioAutorizadoInputSerializer(data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        datos = serializer.validated_data
+
+        nuevo_activo = datos.get('activo', usuario.activo)
+        nuevo_rol = datos.get('rol', usuario.rol.nombre.upper() if usuario.rol else "OPERADOR")
+        deja_de_ser_admin = _es_admin_activo(usuario) and (not nuevo_activo or nuevo_rol != "ADMINISTRADOR")
+        if deja_de_ser_admin:
+            if usuario.id == getattr(request.user, 'id', None):
+                return Response({"error": "No puedes quitarte tu propio acceso de administrador."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            otros_admins = Usuario.objects.filter(activo=True, rol__nombre__iexact="ADMINISTRADOR").exclude(id=usuario.id)
+            if not otros_admins.exists():
+                return Response({"error": "Debe quedar al menos un administrador activo."},
+                                status=status.HTTP_400_BAD_REQUEST)
+
+        if 'nombre' in datos and datos['nombre'].strip():
+            usuario.nombre = datos['nombre'].strip()[:100]
+        if 'rol' in datos:
+            usuario.rol, _ = Rol.objects.get_or_create(nombre=datos['rol'])
+        usuario.activo = nuevo_activo
+        usuario.save(update_fields=['nombre', 'rol', 'activo'])
+        logger.info("Usuario %s modificado por %s: rol=%s activo=%s", usuario.email, request.user,
+                    usuario.rol.nombre, usuario.activo)
+        return Response(UsuarioSerializer(usuario).data, status=status.HTTP_200_OK)
 
 
 class RegistroUsuarioPINAPIView(APIView):

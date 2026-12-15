@@ -4,10 +4,13 @@ from .views import (
     AlertasAPIView,
     CorralesEstadoAPIView,
     CorralHistorialAPIView,
+    FirebaseLoginAPIView,
     IngestaIoTAPIView,
     LoginPINAPIView,
     RefreshTokenPINAPIView,
     RegistroUsuarioPINAPIView,
+    UsuarioAutorizadoDetalleAPIView,
+    UsuariosAutorizadosAPIView,
     RolesListCreateAPIView,
     SensoresListCreateAPIView,
     SincronizarFirebaseAPIView,
@@ -36,7 +39,10 @@ urlpatterns = [
 
     # Endpoints Autenticación PIN + JWT y Roles RBAC
     path('api/auth/login-pin/', LoginPINAPIView.as_view(), name='login-pin'),
+    path('api/auth/firebase/', FirebaseLoginAPIView.as_view(), name='login-firebase'),
     path('api/auth/registro-pin/', RegistroUsuarioPINAPIView.as_view(), name='registro-pin'),
+    path('api/usuarios/', UsuariosAutorizadosAPIView.as_view(), name='usuarios-autorizados'),
+    path('api/usuarios/<int:usuario_id>/', UsuarioAutorizadoDetalleAPIView.as_view(), name='usuario-autorizado'),
     path('api/auth/token/refresh/', RefreshTokenPINAPIView.as_view(), name='token-refresh'),
     path('api/auth/roles/', RolesListCreateAPIView.as_view(), name='roles-list-create'),
 ]

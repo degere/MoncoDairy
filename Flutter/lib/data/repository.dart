@@ -8,6 +8,10 @@ abstract class Repository {
 
   Future<bool> login(String usuario, String pin);
 
+  /// Entrega los tokens que Django dio al ingresar con Google (el PIN es local al teléfono).
+  /// [alRenovar] avisa cuando la app renueva los tokens para que se guarden de nuevo.
+  void usarSesion(String access, String? refresh, {void Function(String access, String refresh)? alRenovar});
+
   /// Motivo del último login fallido (null si no hay o es el genérico).
   String? get ultimoErrorLogin;
   Future<List<Corral>> getCorrales();
@@ -27,6 +31,9 @@ abstract class Repository {
 class MockRepository implements Repository {
   @override
   String? get ultimoErrorLogin => null;
+
+  @override
+  void usarSesion(String access, String? refresh, {void Function(String access, String refresh)? alRenovar}) {}
 
   static const _hum = [82, 65, 85, 70, 55, 78, 62, 90, 48, 73, 80, 58, 88, 66, 52, 76, 83, 60, 68, 79];
   static const _temp = [9, 12, 8, 11, 14, 10, 13, 7, 15, 11, 9, 13, 8, 12, 14, 10, 9, 13, 12, 10];

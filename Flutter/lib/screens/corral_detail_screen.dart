@@ -3,7 +3,9 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../core/theme.dart';
 import '../data/repository.dart';
 import '../models/models.dart';
+import '../core/auth_service.dart';
 import '../widgets/common.dart';
+import '../widgets/salud_widgets.dart';
 import 'sensor_detail_screen.dart';
 
 class CorralDetailScreen extends StatefulWidget {
@@ -17,6 +19,15 @@ class CorralDetailScreen extends StatefulWidget {
 class _CorralDetailScreenState extends State<CorralDetailScreen> {
   // Una sola suscripcion durante la vida de la pantalla.
   late final Stream<Corral> _stream = Repository.instance.watchCorral(widget.corral);
+  bool _veIndices = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AuthService.instance.sesionGuardada().then((s) {
+      if (mounted) setState(() => _veIndices = s?.puede('ver_indices') ?? false);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +135,11 @@ class _CorralDetailScreenState extends State<CorralDetailScreen> {
                 detalle: 'Rango óptimo: 12 a 18 °C',
               ),
               const SizedBox(height: 18),
+              // RBAC: índices de salud solo con el permiso ver_indices.
+              if (_veIndices) ...[
+                PanelIndices(corral: corral),
+                const SizedBox(height: 18),
+              ],
               ElevatedButton.icon(
                 icon: const FaIcon(FontAwesomeIcons.chartLine, size: 22),
                 label: const Text('Ver detalle del sensor'),

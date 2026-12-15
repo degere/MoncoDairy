@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:moncodairy_sense/data/telemetria_registro.dart';
@@ -5,10 +6,13 @@ import 'package:moncodairy_sense/main.dart';
 
 void main() {
   testWidgets('Muestra la pantalla de login', (WidgetTester tester) async {
+    FlutterSecureStorage.setMockInitialValues({}); // teléfono sin sesión guardada
     await tester.pumpWidget(const MoncoDairyApp());
+    await tester.pumpAndSettle();
 
+    // Sin cuenta guardada: primero se entra con Google.
     expect(find.text('MoncoDairy Sense'), findsOneWidget);
-    expect(find.text('ENTRAR'), findsOneWidget);
+    expect(find.text('Continuar con Google'), findsOneWidget);
   });
 
   test('TelemetriaRegistro acepta el formato del simulador DHT22', () {

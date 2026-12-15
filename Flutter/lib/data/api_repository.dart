@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpDate;
 
@@ -9,9 +9,9 @@ import '../models/models.dart';
 import 'repository.dart';
 
 /// URL base de Django. Se cambia al compilar:
-///   emulador:     --dart-define=API_BASE_URL=http://10.0.2.2:8000   (valor por defecto)
-///   celular real: --dart-define=API_BASE_URL=http://<IP del PC>:8000
-const String kApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://10.0.2.2:8000');
+///   emulador:     --dart-define=API_BASE_URL=http://10.0.2.2:8010   (valor por defecto)
+///   celular real: --dart-define=API_BASE_URL=http://<IP del PC>:8010
+const String kApiBaseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'http://10.0.2.2:8010');
 
 /// Cada cuanto la app vuelve a consultar a Django.
 const Duration kIntervaloConsulta = Duration(seconds: 30);
@@ -52,6 +52,17 @@ class ApiRepository extends MockRepository {
 
   @override
   String? get ultimoErrorLogin => _ultimoError;
+
+  void Function(String access, String refresh)? _alRenovar;
+
+  /// Ingreso con Google: los tokens vienen de Django (/api/auth/firebase/) y el PIN se valida
+  /// en el teléfono, así que aquí solo se guardan en memoria para consultar los datos.
+  @override
+  void usarSesion(String access, String? refresh, {void Function(String access, String refresh)? alRenovar}) {
+    _access = access;
+    _refresh = refresh;
+    _alRenovar = alRenovar;
+  }
 
   Uri _uri(String ruta) => Uri.parse('$_baseUrl$ruta');
 
@@ -108,6 +119,7 @@ class ApiRepository extends MockRepository {
       if (r.statusCode == 200 && cuerpo is Map && cuerpo['access'] is String) {
         _access = cuerpo['access'] as String;
         _refresh = cuerpo['refresh'] is String ? cuerpo['refresh'] as String : refresh;
+        _alRenovar?.call(_access!, _refresh!);
         return true;
       }
     } catch (e) {

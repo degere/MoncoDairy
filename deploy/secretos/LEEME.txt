@@ -1,0 +1,1 @@
+Copiar aqui serviceAccountKey.json (cuenta de servicio de Firebase). No se sube al repositorio.

@@ -27,7 +27,7 @@ class AvisoTile extends StatelessWidget {
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: fg, borderRadius: BorderRadius.circular(16)),
-              child: FaIcon(pendiente ? FontAwesomeIcons.droplet : FontAwesomeIcons.check, color: Colors.white, size: 22),
+              child: FaIcon(pendiente ? FontAwesomeIcons.triangleExclamation : FontAwesomeIcons.check, color: Colors.white, size: 22),
             ),
             const SizedBox(width: 12),
             Expanded(

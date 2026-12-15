@@ -1,0 +1,13 @@
+# Proxy HTTPS. Caddy obtiene y renueva solo el certificado de Let's Encrypt para {$DOMINIO}.
+{$DOMINIO} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+	reverse_proxy web:8000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

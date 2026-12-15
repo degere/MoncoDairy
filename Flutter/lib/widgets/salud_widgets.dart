@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+
 import '../core/indices.dart';
 import '../core/theme.dart';
+import '../data/alert_service.dart';
+import '../data/sync_service.dart';
 import '../models/models.dart';
 import 'common.dart';
 
-/// Índices de salud del ternero (riesgo de patógenos, ITH, confort térmico...) calculados en el teléfono.
 Color colorNivel(NivelIndice n) => switch (n) {
       NivelIndice.optimo => AppColors.greenLight,
       NivelIndice.atencion => AppColors.orange,
@@ -13,13 +16,132 @@ Color colorNivel(NivelIndice n) => switch (n) {
     };
 
 String textoNivel(NivelIndice n) => switch (n) {
-      NivelIndice.optimo => '├ôptimo',
-      NivelIndice.atencion => 'Atenci├│n',
+      NivelIndice.optimo => 'Óptimo',
+      NivelIndice.atencion => 'Atención',
       NivelIndice.riesgo => 'Riesgo',
       NivelIndice.peligro => 'Peligro',
     };
 
+String haceCuanto(DateTime? t) {
+  if (t == null) return 'nunca';
+  final d = DateTime.now().difference(t);
+  if (d.inSeconds < 60) return 'hace ${d.inSeconds} s';
+  if (d.inMinutes < 60) return 'hace ${d.inMinutes} min';
+  if (d.inHours < 24) return 'hace ${d.inHours} h';
+  return 'hace ${d.inDays} d';
+}
 
+/// Estado real de la conexión con Django (reemplaza el "En línea" fijo).
+class ConexionBadge extends StatelessWidget {
+  const ConexionBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<EstadoSync>(
+      valueListenable: SyncService.instance.estado,
+      builder: (_, e, __) {
+        final (texto, color) = switch (e.conexion) {
+          Conexion.enLinea => (
+              e.sincronizando ? 'Sincronizando' : 'En línea',
+              AppColors.green
+            ),
+          Conexion.sinConexion => ('Sin conexión', AppColors.orange),
+          Conexion.desconocida => ('Conectando…', AppColors.textMuted),
+        };
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          FaIcon(FontAwesomeIcons.solidCircle, size: 9, color: color),
+          const SizedBox(width: 6),
+          Text(texto,
+              style: TextStyle(
+                  color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+        ]);
+      },
+    );
+  }
+}
+
+/// Aviso visible cuando se trabaja sin conexión o hay un problema de sesión.
+class BannerSincronizacion extends StatelessWidget {
+  const BannerSincronizacion({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<EstadoSync>(
+      valueListenable: SyncService.instance.estado,
+      builder: (_, e, __) {
+        String? texto;
+        if (e.conexion == Conexion.sinConexion) {
+          texto = 'Sin conexión. Mostrando datos guardados en el teléfono '
+              '(última sincronización ${haceCuanto(e.ultimaSync)}).';
+        } else if (e.error != null) {
+          texto = e.error;
+        }
+        if (texto == null) return const SizedBox.shrink();
+        return Material(
+          color: AppColors.orange.withValues(alpha: 0.15),
+          child: InkWell(
+            onTap: SyncService.instance.sincronizarAhora,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(children: [
+                const FaIcon(FontAwesomeIcons.plugCircleXmark, size: 16, color: AppColors.orange),
+                const SizedBox(width: 8),
+                Expanded(
+                    child: Text(texto, style: const TextStyle(fontSize: 12))),
+                const FaIcon(FontAwesomeIcons.arrowsRotate, size: 15, color: AppColors.orange),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Franja fija con las alertas activas: se ve en todas las pestañas mientras dure la alerta.
+class BannerAlertas extends StatelessWidget {
+  final VoidCallback? alTocar;
+  const BannerAlertas({super.key, this.alTocar});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<List<AlertaSalud>>(
+      valueListenable: AlertService.instance.activas,
+      builder: (_, activas, __) {
+        if (activas.isEmpty) return const SizedBox.shrink();
+        final peor = activas.first; // ordenadas por nivel descendente
+        final color = colorNivel(peor.nivel);
+        final extra =
+            activas.length > 1 ? '  (+${activas.length - 1} más)' : '';
+        return Material(
+          color: color.withValues(alpha: 0.15),
+          child: InkWell(
+            onTap: alTocar,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(children: [
+                FaIcon(FontAwesomeIcons.triangleExclamation, size: 17, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('${textoNivel(peor.nivel)}: ${peor.titulo}$extra',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: color)),
+                ),
+                FaIcon(FontAwesomeIcons.chevronRight, size: 14, color: color),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Índices de salud del corral: solo aparecen los que permiten los sensores activos.
 class PanelIndices extends StatelessWidget {
   final Corral corral;
   const PanelIndices({super.key, required this.corral});
@@ -30,8 +152,8 @@ class PanelIndices extends StatelessWidget {
     final pendientes = corral.pendientes;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        const Text('├ìNDICES DE SALUD DEL TERNERO',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const Text('Índices de salud del ternero',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
         const Spacer(),
         if (!corral.enVivo)
           const Pill('Simulado',
@@ -42,7 +164,7 @@ class PanelIndices extends StatelessWidget {
         for (final clave in corral.mediciones.keys)
           Chip(
             visualDensity: VisualDensity.compact,
-            avatar: const Icon(Icons.sensors, size: 16),
+            avatar: const FaIcon(FontAwesomeIcons.towerBroadcast, size: 13),
             label: Text(
               '${variablesSensor[clave]?.nombre ?? clave}: '
               '${fmtValor(corral.mediciones[clave], ' ${variablesSensor[clave]?.unidad ?? ''}', decimales: 1)}',
@@ -52,9 +174,9 @@ class PanelIndices extends StatelessWidget {
       ]),
       const SizedBox(height: 8),
       if (indices.isEmpty)
-        const Text('Ning├║n ├¡ndice disponible con los sensores actuales.',
+        const Text('Ningún índice disponible con los sensores actuales.',
             style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
-      // Primero lo que requiere atenci├│n; lo ├│ptimo queda plegado para no saturar.
+      // Primero lo que requiere atención; lo óptimo queda plegado para no saturar.
       for (final i in indices.where((i) => i.nivel != NivelIndice.optimo)) ...[
         _TarjetaIndice(indice: i),
         const SizedBox(height: 8),
@@ -64,10 +186,10 @@ class PanelIndices extends StatelessWidget {
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            leading: const Icon(Icons.check_circle_outline,
-                size: 18, color: AppColors.green),
+            leading: const FaIcon(FontAwesomeIcons.circleCheck,
+                size: 16, color: AppColors.green),
             title: Text(
-                '${indices.where((i) => i.nivel == NivelIndice.optimo).length} ├¡ndices en estado ├│ptimo',
+                '${indices.where((i) => i.nivel == NivelIndice.optimo).length} índices en estado óptimo',
                 style: const TextStyle(fontSize: 12, color: AppColors.green)),
             children: [
               for (final i in indices.where((i) => i.nivel == NivelIndice.optimo)) ...[
@@ -82,7 +204,7 @@ class PanelIndices extends StatelessWidget {
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: Text('${pendientes.length} ├¡ndices m├ís con otros sensores',
+            title: Text('${pendientes.length} índices más con otros sensores',
                 style:
                     const TextStyle(fontSize: 12, color: AppColors.textMuted)),
             children: [
@@ -90,7 +212,7 @@ class PanelIndices extends StatelessWidget {
                 ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.add_circle_outline, size: 18),
+                  leading: const FaIcon(FontAwesomeIcons.circlePlus, size: 15),
                   title: Text(p.nombre, style: const TextStyle(fontSize: 12)),
                   subtitle: Text(
                       'Falta: ${p.faltan.map((v) => variablesSensor[v]?.nombre ?? v).join(', ')}',
@@ -132,7 +254,7 @@ class _TarjetaIndice extends StatelessWidget {
         for (final f in indice.factores)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text('ÔÇó $f',
+            child: Text('• $f',
                 style:
                     const TextStyle(fontSize: 11, color: AppColors.textMuted)),
           ),

@@ -6,13 +6,16 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
-import '../data/api_repository.dart' show kApiBaseUrl;
-import '../data/repository.dart';
+import '../data/alert_service.dart';
+import '../data/local_db.dart';
+import '../data/sync_service.dart';
+import '../data/tarea_segundo_plano.dart';
 import 'config.dart';
 
 /// En qué punto del ingreso está este teléfono.
@@ -23,7 +26,7 @@ enum EstadoAuth {
   /// Entró con Google pero todavía no creó su PIN.
   sinPin,
 
-  /// Ya tiene PIN: entra solo con el PIN.
+  /// Ya tiene PIN: entra solo con el PIN, también sin internet.
   conPin,
 }
 
@@ -82,16 +85,6 @@ class SesionUsuario {
     final r = (permisos['rol'] as String?) ?? rol;
     return r.isEmpty ? '' : r[0] + r.substring(1).toLowerCase();
   }
-
-  SesionUsuario conTokens(String access, String refresh) => SesionUsuario(
-        email: email,
-        nombre: nombre,
-        // El rol puede haber cambiado: el token nuevo trae el rol vigente en Django.
-        rol: (claimsJwt(access)['rol'] as String?) ?? rol,
-        accessToken: access,
-        refreshToken: refresh,
-        verificadoEn: DateTime.now(),
-      );
 }
 
 /// Lee (sin verificar la firma) el contenido de un JWT. La firma la verifica Django;
@@ -123,10 +116,10 @@ class ResultadoPin {
   const ResultadoPin(this.estado, [this.intentosRestantes = 0]);
 }
 
-/// Ingreso en dos pasos:
+/// Ingreso Offline-First:
 ///  1. Primera vez: Google + internet. Django confirma que el correo está autorizado.
-///  2. Se crea un PIN de 6 dígitos que vive solo en este teléfono (hash PBKDF2 + sal,
-///     almacenamiento seguro). Las siguientes veces se entra solo con el PIN.
+///  2. Se crea un PIN de 6 dígitos que vive solo en este teléfono (hash + sal, almacenamiento seguro).
+///  3. Las siguientes veces se entra con el PIN, sin internet.
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -135,27 +128,46 @@ class AuthService {
   static const _kPinHash = 'pin_hash';
   static const _kPinSal = 'pin_sal';
   static const _kFallos = 'pin_fallos';
-  static const _iteraciones = 20000;
 
-  static const _sinInternet =
-      'Necesitas internet y que el servidor esté disponible para el primer ingreso con Google.';
+  static const _iteraciones = 20000;
 
   final _storage = const FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
+  /// Sesión actual para la interfaz (se actualiza al entrar, al renovar tokens y al salir).
+  final sesion = ValueNotifier<SesionUsuario?>(null);
+
+  /// Atajo para la interfaz: ¿el usuario actual tiene este permiso?
+  bool puede(String permiso) => sesion.value?.puede(permiso) ?? false;
+
   // ------------------------------------------------------------ estado
+  /// Última sesión leída del almacenamiento, para no avisar cambios que no existen.
+  String? _sesionLeida;
+
   Future<SesionUsuario?> sesionGuardada() async {
     final raw = await _storage.read(key: _kSesion);
     if (raw == null) return null;
+    // Si nada cambió se devuelve el mismo objeto SIN notificar. Antes cada lectura creaba
+    // una sesión nueva y avisaba a la interfaz: la pantalla se reconstruía, volvía a leer la
+    // sesión y así sin fin (la lista de corrales quedaba cargando para siempre).
+    if (raw == _sesionLeida && sesion.value != null) return sesion.value;
     try {
-      return SesionUsuario.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final s = SesionUsuario.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      _sesionLeida = raw;
+      sesion.value = s;
+      return s;
     } catch (_) {
       return null;
     }
   }
 
-  Future<void> _guardarSesion(SesionUsuario s) => _storage.write(key: _kSesion, value: jsonEncode(s.toJson()));
+  Future<void> _guardarSesion(SesionUsuario s) async {
+    final raw = jsonEncode(s.toJson());
+    await _storage.write(key: _kSesion, value: raw);
+    _sesionLeida = raw;
+    sesion.value = s;
+  }
 
   Future<EstadoAuth> estado() async {
     final sesion = await sesionGuardada();
@@ -174,22 +186,28 @@ class AuthService {
     try {
       await Firebase.initializeApp();
     } catch (_) {
-      throw const AuthException('Firebase no está configurado: falta android/app/google-services.json.');
+      throw const AuthException(
+          'Firebase no está configurado: falta android/app/google-services.json (ver README, paso Firebase).');
     }
   }
 
   /// Primer ingreso: Google -> Firebase Authentication -> Django.
-  /// Django verifica el token de Firebase y que el correo esté autorizado.
+  /// Django verifica el token de Firebase y que el correo esté autorizado en Firebase.
   Future<SesionUsuario> iniciarConGoogle() async {
     await _asegurarFirebase();
     final google = GoogleSignIn(
       scopes: const ['email'],
-      serverClientId: AppConfig.googleServerClientId.isEmpty ? null : AppConfig.googleServerClientId,
+      // Normalmente no hace falta: el plugin toma default_web_client_id de google-services.json.
+      serverClientId: AppConfig.googleServerClientId.isEmpty
+          ? null
+          : AppConfig.googleServerClientId,
     );
 
     String? firebaseToken;
     try {
-      await google.signOut().catchError((_) => null); // así siempre deja elegir la cuenta
+      await google
+          .signOut()
+          .catchError((_) => null); // así siempre deja elegir la cuenta
       final cuenta = await google.signIn();
       if (cuenta == null) throw const AuthException('Ingreso cancelado.');
       final googleAuth = await cuenta.authentication;
@@ -197,23 +215,27 @@ class AuthService {
         idToken: googleAuth.idToken,
         accessToken: googleAuth.accessToken,
       );
-      final resultado = await FirebaseAuth.instance.signInWithCredential(credencial);
+      final resultado =
+          await FirebaseAuth.instance.signInWithCredential(credencial);
       firebaseToken = await resultado.user?.getIdToken();
     } on PlatformException catch (e) {
-      if (e.code == GoogleSignIn.kNetworkError) throw const AuthException(_sinInternet);
+      if (e.code == GoogleSignIn.kNetworkError)
+        throw const AuthException(_sinInternet);
       throw AuthException('No se pudo iniciar sesión con Google (${e.code}). '
           'Revisa que el SHA-1 esté registrado en Firebase.');
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'network-request-failed') throw const AuthException(_sinInternet);
+      if (e.code == 'network-request-failed')
+        throw const AuthException(_sinInternet);
       throw AuthException('Firebase rechazó el ingreso (${e.code}).');
     }
-    if (firebaseToken == null) throw const AuthException('Firebase no entregó el token de identidad.');
+    if (firebaseToken == null)
+      throw const AuthException('Firebase no entregó el token de identidad.');
 
     final http.Response resp;
     try {
       resp = await http
           .post(
-            Uri.parse('$kApiBaseUrl/api/auth/firebase/'),
+            Uri.parse('${AppConfig.apiBaseUrl}/api/auth/firebase/'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({'id_token': firebaseToken}),
           )
@@ -232,7 +254,8 @@ class AuthService {
     } catch (_) {}
 
     if (resp.statusCode != 200) {
-      throw AuthException((cuerpo['error'] as String?) ?? 'El servidor rechazó el ingreso (${resp.statusCode}).');
+      throw AuthException((cuerpo['error'] as String?) ??
+          'El servidor rechazó el ingreso (${resp.statusCode}).');
     }
 
     final tokens = (cuerpo['tokens'] as Map?) ?? const {};
@@ -258,39 +281,53 @@ class AuthService {
     return sesion;
   }
 
-  /// Pide a Django un token nuevo con el refresh guardado (trae el rol y permisos vigentes).
-  /// Devuelve false si no hay conexión o el refresh venció.
-  Future<bool> refrescarTokens() async {
+  static const _sinInternet =
+      'Necesitas internet y que el servidor esté disponible para el primer ingreso con Google.';
+
+  // ------------------------------------------------ tokens para la sincronización
+  Future<String?> accessToken() async => (await sesionGuardada())?.accessToken;
+
+  /// Renueva los tokens JWT con Django. Si funciona, Django confirmó que la cuenta
+  /// sigue activa, así que también se renueva el plazo para entrar solo con PIN.
+  ///
+  /// Una sola renovación a la vez: Django invalida el token usado (rotación), así que dos
+  /// renovaciones simultáneas (sincronización + Ajustes, por ejemplo) hacían que la segunda
+  /// fallara con 401. Las llamadas que llegan mientras hay una en curso esperan su resultado.
+  Future<bool> refrescarTokens() =>
+      _renovacionEnCurso ??= _renovarTokens().whenComplete(() => _renovacionEnCurso = null);
+
+  Future<bool>? _renovacionEnCurso;
+
+  Future<bool> _renovarTokens() async {
     final sesion = await sesionGuardada();
     if (sesion == null || sesion.refreshToken.isEmpty) return false;
     try {
       final resp = await http
           .post(
-            Uri.parse('$kApiBaseUrl/api/auth/token/refresh/'),
+            Uri.parse('${AppConfig.apiBaseUrl}/api/auth/token/refresh/'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({'refresh': sesion.refreshToken}),
           )
           .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200) return false;
-      final cuerpo = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+      final cuerpo =
+          jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
       final access = cuerpo['access'] as String?;
       if (access == null || access.isEmpty) return false;
-      final refresh = (cuerpo['refresh'] as String?) ?? sesion.refreshToken;
-      await guardarTokens(access, refresh);
-      // El repositorio usa su propia copia de los tokens: se la actualiza para que no quede con un refresh rotado.
-      Repository.instance.usarSesion(access, refresh, alRenovar: guardarTokens);
+      final nueva = SesionUsuario(
+        email: sesion.email,
+        nombre: sesion.nombre,
+        // El rol puede haber cambiado: el token nuevo trae el rol vigente en Django.
+        rol: (claimsJwt(access)['rol'] as String?) ?? sesion.rol,
+        accessToken: access,
+        refreshToken: (cuerpo['refresh'] as String?) ?? sesion.refreshToken,
+        verificadoEn: DateTime.now(),
+      );
+      await _guardarSesion(nueva);
       return true;
     } catch (_) {
       return false;
     }
-  }
-
-  /// Guarda los tokens renovados por la app (Django rota el refresh en cada renovación).
-  /// Que Django renueve confirma que la cuenta sigue activa: se reinicia el plazo del PIN.
-  Future<void> guardarTokens(String access, String refresh) async {
-    final sesion = await sesionGuardada();
-    if (sesion == null) return;
-    await _guardarSesion(sesion.conTokens(access, refresh));
   }
 
   // ------------------------------------------------------------ PIN (local)
@@ -312,7 +349,8 @@ class AuthService {
     if (sesion == null || hashGuardado == null || salGuardada == null) {
       return const ResultadoPin(EstadoPin.expirado);
     }
-    if (DateTime.now().difference(sesion.verificadoEn).inDays >= AppConfig.maxDiasSinGoogle) {
+    if (DateTime.now().difference(sesion.verificadoEn).inDays >=
+        AppConfig.maxDiasSinGoogle) {
       return const ResultadoPin(EstadoPin.expirado);
     }
 
@@ -334,12 +372,35 @@ class AuthService {
       return const ResultadoPin(EstadoPin.bloqueado);
     }
     await _storage.write(key: _kFallos, value: '$nuevos');
-    return ResultadoPin(EstadoPin.incorrecto, AppConfig.maxIntentosPin - nuevos);
+    return ResultadoPin(
+        EstadoPin.incorrecto, AppConfig.maxIntentosPin - nuevos);
   }
 
   /// "Olvidé mi PIN" / "Usar otra cuenta": borra todo lo guardado en este teléfono.
   Future<void> cerrarCuenta() async {
+    // Invalida en el servidor el token de renovación (si hay red); si no, vence solo en 7 días.
+    final anterior = await sesionGuardada();
+    if (anterior != null && anterior.refreshToken.isNotEmpty) {
+      try {
+        await http
+            .post(
+              Uri.parse('${AppConfig.apiBaseUrl}/api/auth/logout/'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({'refresh': anterior.refreshToken}),
+            )
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
     await _borrarTodo();
+    _sesionLeida = null;
+    sesion.value = null;
+    SyncService.instance.detener();
+    await cancelarTareaSegundoPlano();
+    // Otro usuario (quizás con otro rol) podría usar este teléfono: no dejar datos del anterior.
+    try {
+      await LocalDb.instance.borrarTodo();
+      AlertService.instance.activas.value = const [];
+    } catch (_) {}
     try {
       await GoogleSignIn().signOut();
       if (Firebase.apps.isNotEmpty) await FirebaseAuth.instance.signOut();
@@ -354,7 +415,8 @@ class AuthService {
   }
 
   Future<List<int>> _derivar(String pin, List<int> sal) async {
-    final pbkdf2 = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: _iteraciones, bits: 256);
+    final pbkdf2 = Pbkdf2(
+        macAlgorithm: Hmac.sha256(), iterations: _iteraciones, bits: 256);
     final clave = await pbkdf2.deriveKeyFromPassword(password: pin, nonce: sal);
     return clave.extractBytes();
   }

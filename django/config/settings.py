@@ -12,6 +12,7 @@ import os
 import sys
 from datetime import timedelta
 import firebase_admin
+from django.core.exceptions import ImproperlyConfigured
 from firebase_admin import credentials
 
 logger = logging.getLogger(__name__)
@@ -36,9 +37,14 @@ SECRET_KEY = env(
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = env('DEBUG')
+DEBUG = env('DEBUG', default=False)
 
-ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
+# En producción la clave debe venir del entorno (.env o variables del servidor), nunca la de ejemplo.
+if not DEBUG and not RUNNING_TESTS and SECRET_KEY.startswith('django-insecure') and not env.bool('PERMITIR_CLAVE_DEMO', default=False):
+    raise ImproperlyConfigured('Define SECRET_KEY en el entorno: la clave por defecto es solo para desarrollo.')
+
+# 10.0.2.2 = el PC visto desde el emulador de Android. Para el celular real agrega la IP del PC en .env.
+ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1', '10.0.2.2'])
 
 
 # Application definition
@@ -53,6 +59,7 @@ INSTALLED_APPS = [
     'sensores.apps.SensoresConfig',
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',  # invalida tokens de renovación usados o de sesiones cerradas
     'corsheaders',
     'django_filters',
     'drf_spectacular',
@@ -62,6 +69,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # archivos estáticos sin servidor aparte
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -136,6 +144,13 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 STATIC_URL = 'static/'
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': (
+        'django.contrib.staticfiles.storage.StaticFilesStorage' if (DEBUG or RUNNING_TESTS)
+        else 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+    )},
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
@@ -170,6 +185,7 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=12),
     # Sesión del teléfono: cada renovación entrega un refresh nuevo con el plazo completo,
     # así que solo vence tras JWT_REFRESH_DIAS días SIN abrir la app (180 por defecto).
+    # Desactivar al usuario en Django la corta de inmediato (el refresh revisa que siga activo).
     'REFRESH_TOKEN_LIFETIME': timedelta(days=env.int('JWT_REFRESH_DIAS', default=180)),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
@@ -182,6 +198,8 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'API REST para MoncoDairy conectada a Firebase Realtime Database y Cloud Firestore con controles de seguridad RBAC y JWT.',
     'VERSION': '1.1.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    # La documentación de la API (/api/docs, /api/schema) solo para administradores y veterinarios.
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.IsAdminUser'],
 }
 
 
@@ -202,7 +220,11 @@ SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 
 if not DEBUG and not RUNNING_TESTS:
-    SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=False)
+    # Producción: todo por HTTPS. Para la demo local por HTTP poner SECURE_SSL_REDIRECT=False en .env.
+    SECURE_SSL_REDIRECT = env.bool('SECURE_SSL_REDIRECT', default=True)
+    # Detrás de un proxy con HTTPS (Caddy/nginx), que avisa el protocolo original en esta cabecera.
+    if env.bool('DETRAS_DE_PROXY_HTTPS', default=False):
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
@@ -210,18 +232,22 @@ if not DEBUG and not RUNNING_TESTS:
     SECURE_HSTS_PRELOAD = True
 
 
-# Configuración e Inicialización de Firebase (Proyecto: appmoncopullisensores)
-FIREBASE_PROJECT_ID = env('FIREBASE_PROJECT_ID', default='appmoncopullisensores')
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+
+
+# Configuración e Inicialización de Firebase (Proyecto: moncopulli-bef38)
+# Clave del dispositivo IoT (cabecera X-API-Key en /api/iot/ingesta/). Vacia = solo usuarios autorizados.
+IOT_API_KEY = env('IOT_API_KEY', default='')
+
+FIREBASE_PROJECT_ID = env('FIREBASE_PROJECT_ID', default='moncopulli-bef38')
 FIREBASE_DATABASE_URL = env(
     'FIREBASE_DATABASE_URL',
-    default='https://appmoncopullisensores-default-rtdb.firebaseio.com'
+    default='https://moncopulli-bef38-default-rtdb.firebaseio.com'
 )
 FIREBASE_CREDENTIALS = env(
     'FIREBASE_CREDENTIALS_PATH',
     default=str(BASE_DIR / 'serviceAccountKey.json')
 )
-# Clave del dispositivo IoT (cabecera X-API-Key en /api/iot/ingesta/). Vacia = solo usuarios autorizados.
-IOT_API_KEY = env('IOT_API_KEY', default='')
 FIREBASE_CREDENTIALS_JSON = env('FIREBASE_CREDENTIALS_JSON', default='')
 
 FIREBASE_OPTIONS = {
@@ -245,12 +271,55 @@ if not firebase_admin._apps:
         logger.warning("No se pudo inicializar firebase_admin con certificado directo: %s", exc)
 
 
-# Email
-MAILERS = {
+# RBAC: corrales de maternidad (solo roles con permiso ver_maternidad reciben sus lecturas)
+CORRALES_MATERNIDAD = env.list('CORRALES_MATERNIDAD', cast=int, default=[3])
+
+# Caché (la usa el límite de intentos de login). Con varios procesos de servidor debe ser
+# compartida: en producción CACHE_BACKEND=django.core.cache.backends.db.DatabaseCache
+# (y `python manage.py createcachetable`).
+CACHES = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': env('CACHE_BACKEND', default='django.core.cache.backends.locmem.LocMemCache'),
+        'LOCATION': env('CACHE_LOCATION', default='moncodairy_cache'),
+    }
+}
+
+# Registro de actividad: consola + archivo rotativo (auditoría de ingresos, usuarios y roles).
+LOG_DIR = Path(env('LOG_DIR', default=str(BASE_DIR / 'logs')))
+if not RUNNING_TESTS:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {'format': '%(asctime)s %(levelname)s %(name)s: %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+        **({} if RUNNING_TESTS else {
+            'archivo': {
+                'class': 'logging.handlers.RotatingFileHandler',
+                'filename': str(LOG_DIR / 'moncodairy.log'),
+                'maxBytes': 5 * 1024 * 1024,
+                'backupCount': 10,
+                'encoding': 'utf-8',
+                'formatter': 'simple',
+            },
+        }),
+    },
+    'loggers': {
+        'sensores': {
+            'handlers': ['console'] + ([] if RUNNING_TESTS else ['archivo']),
+            'level': env('LOG_LEVEL', default='INFO'),
+            'propagate': False,
+        },
+        'django.security': {
+            'handlers': ['console'] + ([] if RUNNING_TESTS else ['archivo']),
+            'level': 'WARNING',
+            'propagate': False,
+        },
     },
 }
 
-# Corrales de maternidad (galpon de partos): solo los ven los roles con permiso ver_maternidad.
-CORRALES_MATERNIDAD = env.list('CORRALES_MATERNIDAD', cast=int, default=[3])
+# Retención de telemetría en Firebase (plan Spark: 1 GB). Ver `manage.py purgar_telemetria`.
+DIAS_RETENCION_TELEMETRIA = env.int('DIAS_RETENCION_TELEMETRIA', default=60)

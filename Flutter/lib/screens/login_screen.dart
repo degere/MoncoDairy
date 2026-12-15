@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../core/auth_service.dart';
 import '../core/config.dart';
 import '../core/theme.dart';
-import '../data/repository.dart';
 import '../widgets/common.dart';
 import 'home_shell.dart';
 
@@ -45,16 +44,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _cargarEstado() async {
-    EstadoAuth estado;
-    SesionUsuario? sesion;
-    try {
-      estado = await _auth.estado();
-      sesion = await _auth.sesionGuardada();
-    } catch (_) {
-      // Sin almacenamiento seguro disponible: se empieza desde el ingreso con Google.
-      estado = EstadoAuth.sinCuenta;
-      sesion = null;
-    }
+    final estado = await _auth.estado();
+    final sesion = await _auth.sesionGuardada();
     if (!mounted) return;
     setState(() {
       _sesion = sesion;
@@ -66,13 +57,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Future<void> _irAHome() async {
-    // Los datos de los corrales se piden a Django con los tokens que dio el ingreso con Google.
-    final guardada = await _auth.sesionGuardada();
-    if (guardada != null) {
-      Repository.instance.usarSesion(guardada.accessToken, guardada.refreshToken, alRenovar: _auth.guardarTokens);
-    }
-    if (!mounted) return;
+  void _irAHome() {
     final nombre = (_sesion?.nombre.isNotEmpty ?? false)
         ? _sesion!.nombre
         : (_sesion?.email ?? '');
@@ -288,7 +273,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: Colors.white)),
             ),
             const SizedBox(height: 4),
-            const Text('Monitor de camas calientes', style: TextStyle(color: Color(0xE6FFFFFF), fontSize: 16)),
+            const Text('Monitor de salud de terneros', style: TextStyle(color: Color(0xE6FFFFFF), fontSize: 16)),
           ]),
         ),
       ),

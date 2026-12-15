@@ -8,29 +8,6 @@ from django.conf import settings
 from rest_framework import permissions
 
 
-def TienePermiso(nombre: str):
-    """
-    Permiso de DRF a partir del mapa rol -> permisos (construir_permisos_rol).
-    El rol se lee de la base de datos en cada petición, así un cambio de rol o una
-    desactivación rige de inmediato en el servidor.
-    Uso: permission_classes = [TienePermiso('gestionar_usuarios')]
-    """
-
-    class _TienePermiso(permissions.BasePermission):
-        message = f"Tu rol no tiene permiso para esta acción ({nombre})."
-
-        def has_permission(self, request, view):
-            user = request.user
-            if not user or not user.is_authenticated:
-                return False
-            if getattr(user, 'is_superuser', False):
-                return True
-            return bool(getattr(user, 'permisos', {}).get(nombre))
-
-    _TienePermiso.__name__ = f"TienePermiso_{nombre}"
-    return _TienePermiso
-
-
 class EsDispositivoIoTAutorizado(permissions.BasePermission):
     """
     Ingesta IoT: acepta (a) un dispositivo con la cabecera `X-API-Key` igual a
@@ -87,3 +64,26 @@ class PermisoRegistroUsuario(permissions.BasePermission):
                 return True
         # Permitir bootstrapping únicamente si no hay ningún usuario registrado aún
         return not Usuario.objects.exists()
+
+
+def TienePermiso(nombre: str):
+    """
+    Permiso de DRF a partir del mapa rol -> permisos (construir_permisos_rol).
+    El rol se lee de la base de datos en cada petición, así un cambio de rol o una
+    desactivación rige de inmediato en el servidor.
+    Uso: permission_classes = [TienePermiso('gestionar_usuarios')]
+    """
+
+    class _TienePermiso(permissions.BasePermission):
+        message = f"Tu rol no tiene permiso para esta acción ({nombre})."
+
+        def has_permission(self, request, view):
+            user = request.user
+            if not user or not user.is_authenticated:
+                return False
+            if getattr(user, 'is_superuser', False):
+                return True
+            return bool(getattr(user, 'permisos', {}).get(nombre))
+
+    _TienePermiso.__name__ = f"TienePermiso_{nombre}"
+    return _TienePermiso

@@ -11,9 +11,7 @@ import jwt
 from .models import Usuario
 
 
-# Roles que el administrador puede asignar al autorizar un correo.
 ROLES_VALIDOS = {"ADMINISTRADOR", "VETERINARIO", "PARTERO", "TERNERERO", "LECHERO"}
-
 
 _TERNERERA = {"ADMINISTRADOR", "VETERINARIO", "PARTERO", "TERNERERO"}
 
@@ -34,11 +32,13 @@ def construir_permisos_rol(rol_nombre: str) -> dict:
         "acceso_ordenia": rol in ["ADMINISTRADOR", "LECHERO", "VETERINARIO"],
         # permisos finos de la app
         "ver_indices": rol in _TERNERERA,          # lecturas, índices, historial
-        "recibir_alertas": rol in _TERNERERA,      # avisos
+        "recibir_alertas": rol in _TERNERERA,      # avisos y notificaciones
         "ver_maternidad": rol in _TERNERERA,       # corral de partos
         "gestionar_sensores": rol in ["ADMINISTRADOR", "VETERINARIO"],
         "editar_umbrales": rol in ["ADMINISTRADOR", "VETERINARIO"],
+        "configurar_servidor": rol == "ADMINISTRADOR",
         "gestionar_usuarios": rol == "ADMINISTRADOR",
+        "ver_reportes": rol == "ADMINISTRADOR",       # reportes ambientales por día/semana/mes/año
     }
 
 

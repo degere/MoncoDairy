@@ -1,11 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../core/auth_service.dart';
 import '../core/theme.dart';
-import '../data/api_repository.dart' show kApiBaseUrl;
+import '../data/api_client.dart';
 import '../widgets/common.dart';
 
 /// Roles que el administrador puede asignar (los permisos de cada uno los define Django).
@@ -16,46 +14,6 @@ const rolesAsignables = {
   'TERNERERO': 'Ternerero',
   'LECHERO': 'Lechero',
 };
-
-class _ErrorApi implements Exception {
-  final String mensaje;
-  _ErrorApi(this.mensaje);
-  @override
-  String toString() => mensaje;
-}
-
-/// Llamada autenticada a Django. Si el token venció, lo renueva una vez y reintenta.
-Future<dynamic> _llamar(String metodo, String ruta, [Map<String, dynamic>? cuerpo]) async {
-  Future<http.Response> enviar() async {
-    final token = await AuthService.instance.sesionGuardada().then((s) => s?.accessToken ?? '');
-    final uri = Uri.parse('$kApiBaseUrl$ruta');
-    final cabeceras = {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'};
-    final texto = cuerpo == null ? null : jsonEncode(cuerpo);
-    final f = switch (metodo) {
-      'POST' => http.post(uri, headers: cabeceras, body: texto),
-      'PATCH' => http.patch(uri, headers: cabeceras, body: texto),
-      _ => http.get(uri, headers: cabeceras),
-    };
-    return f.timeout(const Duration(seconds: 12));
-  }
-
-  try {
-    var r = await enviar();
-    if (r.statusCode == 401 && await AuthService.instance.refrescarTokens()) r = await enviar();
-    final datos = r.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
-    if (r.statusCode >= 200 && r.statusCode < 300) return datos;
-    if (r.statusCode == 403) throw _ErrorApi('Tu rol no tiene permiso para esta acción.');
-    if (datos is Map) {
-      final e = datos['error'] ?? datos['detail'] ?? datos.values.first;
-      throw _ErrorApi('${e is List ? e.first : e}');
-    }
-    throw _ErrorApi('El servidor respondió ${r.statusCode}.');
-  } on _ErrorApi {
-    rethrow;
-  } catch (_) {
-    throw _ErrorApi('No se pudo conectar con el servidor.');
-  }
-}
 
 class _Usuario {
   final int id;
@@ -82,7 +40,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
   late Future<List<_Usuario>> _carga = _cargar();
 
   Future<List<_Usuario>> _cargar() async {
-    final datos = await _llamar('GET', '/api/usuarios/') as List;
+    final datos = await ApiClient.instance.get('/api/usuarios/') as List;
     return [for (final j in datos) _Usuario(j as Map<String, dynamic>)];
   }
 
@@ -95,25 +53,36 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
       await accion();
       _avisar(exito);
       _recargar();
-    } on _ErrorApi catch (e) {
+    } on ApiException catch (e) {
       _avisar(e.mensaje);
     }
   }
 
+  /// Cada rol con su propio color, así se distinguen de un vistazo en la lista.
+  static Color _colorRol(String rol) => switch (rol) {
+        'ADMINISTRADOR' => AppColors.soil,
+        'VETERINARIO' => AppColors.skyDeep,
+        'PARTERO' => const Color(0xFFC8432F),
+        'TERNERERO' => AppColors.green,
+        'LECHERO' => const Color(0xFFE98A2E),
+        _ => AppColors.textMuted,
+      };
+
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<SesionUsuario?>(
-      future: AuthService.instance.sesionGuardada(),
-      builder: (context, ses) {
-        final miCorreo = ses.data?.email.toLowerCase();
-        return Scaffold(
-          appBar: AppBar(title: const Text('Usuarios y roles', style: TextStyle(fontSize: 16))),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: _agregar,
-            icon: const Icon(Icons.person_add),
-            label: const Text('Autorizar correo'),
-          ),
-          body: FutureBuilder<List<_Usuario>>(
+    final miCorreo = AuthService.instance.sesion.value?.email.toLowerCase();
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _agregar,
+        backgroundColor: AppColors.green,
+        foregroundColor: Colors.white,
+        icon: const FaIcon(FontAwesomeIcons.userPlus, size: 18),
+        label: const Text('Autorizar correo', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: Column(children: [
+        const EncabezadoSub('Usuarios y roles', subtitulo: 'Quién puede entrar y con qué permisos'),
+        Expanded(
+          child: FutureBuilder<List<_Usuario>>(
             future: _carga,
             builder: (_, snap) {
               if (snap.connectionState != ConnectionState.done) {
@@ -124,11 +93,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.cloud_off, size: 40, color: AppColors.textMuted),
-                      const SizedBox(height: 8),
-                      Text('${snap.error}\nLa gestión de usuarios necesita conexión con el servidor.',
-                          textAlign: TextAlign.center),
-                      const SizedBox(height: 8),
+                      const FaIcon(FontAwesomeIcons.plugCircleXmark, size: 48, color: AppColors.textMuted),
+                      const SizedBox(height: 12),
+                      Text('${snap.error}\nLa gestión de usuarios necesita conexión con el servidor.', textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
                       OutlinedButton(onPressed: _recargar, child: const Text('Reintentar')),
                     ]),
                   ),
@@ -140,36 +108,47 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                   itemCount: usuarios.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
                     final u = usuarios[i];
                     final soyYo = u.email.toLowerCase() == miCorreo;
+                    final color = u.activo ? _colorRol(u.rol) : AppColors.textMuted;
                     return AppCard(
                       onTap: () => _editarRol(u, soyYo),
                       child: Row(children: [
+                        Container(
+                          width: 46,
+                          height: 46,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                          child: Text(u.nombre.trim().isEmpty ? '?' : u.nombre.trim()[0].toUpperCase(),
+                              style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: Colors.white)),
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text(soyYo ? '${u.nombre} (tú)' : u.nombre,
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w600, color: u.activo ? null : AppColors.textMuted)),
-                            Text(u.email, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                            const SizedBox(height: 4),
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: u.activo ? AppColors.text : AppColors.textMuted)),
+                            Text(u.email, style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                            const SizedBox(height: 6),
                             Pill(rolesAsignables[u.rol] ?? u.rol,
-                                bg: u.activo ? AppColors.greenSoft : const Color(0xFFEDEDED),
-                                fg: u.activo ? AppColors.green : AppColors.textMuted),
+                                bg: u.activo ? color.withValues(alpha: 0.14) : const Color(0xFFEDEDED),
+                                fg: u.activo ? color : AppColors.textMuted),
                           ]),
                         ),
                         Column(children: [
                           Switch(
                             value: u.activo,
+                            activeThumbColor: Colors.white,
+                            activeTrackColor: AppColors.green,
                             onChanged: soyYo
                                 ? null
                                 : (v) => _ejecutar(
-                                      () => _llamar('PATCH', '/api/usuarios/${u.id}/', {'activo': v}),
+                                      () => ApiClient.instance.patch('/api/usuarios/${u.id}/', {'activo': v}),
                                       v ? '${u.email} reactivado.' : '${u.email} desactivado.',
                                     ),
                           ),
-                          Text(u.activo ? 'Activo' : 'Desactivado', style: const TextStyle(fontSize: 10)),
+                          Text(u.activo ? 'Activo' : 'Desactivado', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                         ]),
                       ]),
                     );
@@ -178,8 +157,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
               );
             },
           ),
-        );
-      },
+        ),
+      ]),
     );
   }
 
@@ -219,7 +198,7 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     if (ok != true) return;
     final email = emailCtrl.text.trim();
     await _ejecutar(
-      () => _llamar('POST', '/api/usuarios/', {'email': email, 'nombre': nombreCtrl.text.trim(), 'rol': rol}),
+      () => ApiClient.instance.post('/api/usuarios/', {'email': email, 'nombre': nombreCtrl.text.trim(), 'rol': rol}),
       '$email autorizado. Ya puede entrar con Google.',
     );
   }
@@ -238,9 +217,10 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, e.key),
               child: Row(children: [
-                Icon(e.key == u.rol ? Icons.radio_button_checked : Icons.radio_button_off, size: 18),
-                const SizedBox(width: 8),
-                Text(e.value),
+                FaIcon(e.key == u.rol ? FontAwesomeIcons.solidCircleDot : FontAwesomeIcons.circle,
+                    size: 18, color: e.key == u.rol ? AppColors.green : AppColors.textMuted),
+                const SizedBox(width: 10),
+                Text(e.value, style: const TextStyle(fontSize: 16)),
               ]),
             ),
         ],
@@ -248,8 +228,8 @@ class _UsuariosScreenState extends State<UsuariosScreen> {
     );
     if (nuevo == null || nuevo == u.rol) return;
     await _ejecutar(
-      () => _llamar('PATCH', '/api/usuarios/${u.id}/', {'rol': nuevo}),
-      'Rol actualizado. Rige en la próxima renovación de sesión de ${u.nombre}.',
+      () => ApiClient.instance.patch('/api/usuarios/${u.id}/', {'rol': nuevo}),
+      'Rol actualizado. Rige en la próxima sincronización de ${u.nombre}.',
     );
   }
 }

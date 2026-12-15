@@ -1,3 +1,7 @@
 Claude outputs/
 .idea/
 Flutter/oracleJdk-27/ 
+
+# Credenciales y datos locales: nunca al repositorio
+simulador/nodos_sim.json
+nodo/**/secrets.h
